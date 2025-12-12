@@ -1,0 +1,32 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\DBI.VisionKit.Core\DBI.VisionKit.Core.csproj" />
+    <ProjectReference Include="..\DBI.VisionKit.Tools.Blob\DBI.VisionKit.Tools.Blob.csproj" />
+    <ProjectReference Include="..\DBI.VisionKit.Tools.Ocr\DBI.VisionKit.Tools.Ocr.csproj" />
+    <ProjectReference Include="..\DBI.VisionKit.Tools.Barcode\DBI.VisionKit.Tools.Barcode.csproj" />
+    <ProjectReference Include="..\DBI.VisionKit.Tools.Pattern\DBI.VisionKit.Tools.Pattern.csproj" />
+    <ProjectReference Include="..\DBI.VisionKit.Tools.Caliper\DBI.VisionKit.Tools.Caliper.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
+    <PackageReference Include="HandyControl" Version="3.5.1" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.1" />
+    <PackageReference Include="OpenCvSharp4.WpfExtensions" Version="4.11.0.20250507" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+  </PropertyGroup>
+
+  <!-- Copy tessdata to output -->
+  <ItemGroup>
+    <None Include="tessdata\**" CopyToOutputDirectory="PreserveNewest" LinkBase="tessdata" />
+  </ItemGroup>
+
+</Project>

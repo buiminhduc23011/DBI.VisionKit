@@ -1,0 +1,68 @@
+﻿using System.Windows;
+using DBI.VisionKit.Core;
+using DBI.VisionKit.Core.Interfaces;
+using DBI.VisionKit.Tools.Barcode;
+using DBI.VisionKit.Tools.Blob;
+using DBI.VisionKit.Tools.Caliper;
+using DBI.VisionKit.Tools.Ocr;
+using DBI.VisionKit.Tools.Pattern;
+using DBI.VisionKit.UI.ViewModels;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace DBI.VisionKit.UI;
+
+/// <summary>
+/// Application entry point with DI container setup
+/// </summary>
+public partial class App : Application
+{
+    public static IServiceProvider ServiceProvider { get; private set; } = null!;
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+
+        var services = new ServiceCollection();
+        ConfigureServices(services);
+        ServiceProvider = services.BuildServiceProvider();
+    }
+
+    private void ConfigureServices(IServiceCollection services)
+    {
+        // Register VisionParameters as singleton (shared state for tuning)
+        services.AddSingleton<VisionParameters>();
+
+        // Register Vision Tools
+        services.AddSingleton<IVisionTool, BlobTool>();
+        services.AddSingleton<BlobTool>();
+        services.AddSingleton<OcrTool>();
+        services.AddSingleton<BarcodeTool>();
+        services.AddSingleton<PatternMatchTool>();
+        services.AddSingleton<CaliperTool>();
+
+        // Register all tools as a collection for dynamic tool switching
+        services.AddSingleton<IEnumerable<IVisionTool>>(sp => new IVisionTool[]
+        {
+            sp.GetRequiredService<BlobTool>(),
+            sp.GetRequiredService<OcrTool>(),
+            sp.GetRequiredService<BarcodeTool>(),
+            sp.GetRequiredService<PatternMatchTool>(),
+            sp.GetRequiredService<CaliperTool>()
+        });
+
+        // Register ViewModels
+        services.AddTransient<MainViewModel>();
+
+        // Register Views
+        services.AddTransient<Views.MainWindow>();
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        if (ServiceProvider is IDisposable disposable)
+        {
+            disposable.Dispose();
+        }
+        base.OnExit(e);
+    }
+}

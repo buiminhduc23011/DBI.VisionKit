@@ -1,0 +1,21 @@
+﻿<Application x:Class="DBI.VisionKit.UI.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:hc="https://handyorg.github.io/handycontrol"
+             StartupUri="Views/MainWindow.xaml">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <!-- HandyControl Theme -->
+                <ResourceDictionary Source="pack://application:,,,/HandyControl;component/Themes/SkinDefault.xaml"/>
+                <ResourceDictionary Source="pack://application:,,,/HandyControl;component/Themes/Theme.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            
+            <!-- Custom Primary Color #0051FF -->
+            <SolidColorBrush x:Key="PrimaryBrush" Color="#0051FF"/>
+            <SolidColorBrush x:Key="DarkPrimaryBrush" Color="#003DB3"/>
+            <SolidColorBrush x:Key="LightPrimaryBrush" Color="#3378FF"/>
+            <SolidColorBrush x:Key="PrimaryTextBrush" Color="White"/>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>
