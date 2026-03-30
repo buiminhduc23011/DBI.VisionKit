@@ -54,11 +54,18 @@
                           FontSize="14"
                           VerticalAlignment="Center"/>
                 
-                <TextBlock Grid.Column="2" 
-                           Text="{Binding SelectedTool.Description}" 
-                           VerticalAlignment="Center" 
-                           Foreground="#AAAAAA"
-                           FontSize="13" FontStyle="Italic" Margin="25,0,0,0"/>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="25,0,0,0">
+                    <!-- Judgement Box -->
+                    <Border Background="{Binding JudgementColor}" CornerRadius="4" Padding="15,5" Margin="0,0,20,0" MinWidth="80">
+                        <TextBlock Text="{Binding JudgementText}" FontWeight="Black" Foreground="White" FontSize="18"  
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    
+                    <TextBlock Text="{Binding SelectedTool.Description}" 
+                               VerticalAlignment="Center" 
+                               Foreground="#AAAAAA"
+                               FontSize="13" FontStyle="Italic"/>
+                </StackPanel>
             </Grid>
         </Border>
 
@@ -202,11 +209,31 @@
                             <Button Content="RESET" Command="{Binding ResetParametersCommand}" 
                                     Width="70" Height="32" Margin="5,0,0,0"
                                     Background="#D32F2F" Foreground="White" FontWeight="SemiBold" FontSize="12"/>
-                            <CheckBox Content="Real-time" IsChecked="{Binding IsRealTimeEnabled}" 
-                                      VerticalAlignment="Center" Margin="20,0,0,0" Foreground="White" FontSize="13"/>
-                        </StackPanel>
-                    </Grid>
-                </Border>
+
+                        <!-- Teach Controls -->
+                        <CheckBox Content="Fixture" IsChecked="{Binding Parameters.UseFixture}" 
+                                  ToolTip="Enable Position Adjustment"
+                                  VerticalAlignment="Center" Margin="15,0,0,0" Foreground="#00CCFF" FontWeight="Bold"/>
+
+                        <Button Content="FixPos" Command="{Binding TeachFixtureCommand}" 
+                                ToolTip="Teach Position Reference (Select ROI first)"
+                                Width="60" Height="28" Margin="8,0,0,0"
+                                Background="#00CCFF" Foreground="Black" FontWeight="Bold" FontSize="11"/>
+
+                        <CheckBox Content="Verify" IsChecked="{Binding Parameters.VerifyText}" 
+                                  ToolTip="Enable Verification"
+                                  VerticalAlignment="Center" Margin="15,0,0,0" Foreground="#FFCC00" FontWeight="Bold"/>
+
+                        <Button Content="Master" Command="{Binding TeachMasterCommand}" 
+                                ToolTip="Teach Master Data from Result"
+                                Width="60" Height="28" Margin="8,0,0,0"
+                                Background="#FFCC00" Foreground="Black" FontWeight="Bold" FontSize="11"/>
+
+                        <CheckBox Content="Real-time" IsChecked="{Binding IsRealTimeEnabled}" 
+                                  VerticalAlignment="Center" Margin="20,0,0,0" Foreground="White" FontSize="13"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
                 
                 <!-- Sliders -->
                 <Grid Grid.Row="1" Margin="18,8">

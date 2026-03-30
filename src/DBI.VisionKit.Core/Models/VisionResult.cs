@@ -18,6 +18,16 @@ public class VisionResult
     public string? ErrorMessage { get; set; }
 
     /// <summary>
+    /// Overall Judgement (OK/NG)
+    /// </summary>
+    public Judgement Judgement { get; set; } = Judgement.None;
+
+    /// <summary>
+    /// The fixture offset that was applied (if any)
+    /// </summary>
+    public OpenCvSharp.Point FixtureOffset { get; set; }
+
+    /// <summary>
     /// Execution time in milliseconds
     /// </summary>
     public double ExecutionTimeMs { get; set; }

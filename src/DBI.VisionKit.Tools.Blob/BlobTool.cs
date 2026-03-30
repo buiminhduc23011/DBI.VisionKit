@@ -72,10 +72,72 @@ public class BlobTool : VisionToolBase
         // Sort by area (largest first)
         blobs.Sort((a, b) => b.Area.CompareTo(a.Area));
 
+        // Create visualization with BLACK background
+        Mat visualization;
+        int roiOffsetX = 0;
+        int roiOffsetY = 0;
+
+        if (parameters.UseRoi)
+        {
+            // Create black image of original size
+            visualization = new Mat(source.Size(), MatType.CV_8UC3, Scalar.Black);
+            
+            // Get ROI info
+            var roiRect = parameters.GetRoiRect();
+            roiOffsetX = roiRect.X;
+            roiOffsetY = roiRect.Y;
+            
+            // Copy ROI content from source to visualization at correct position
+            using var roiSource = new Mat(source, roiRect);
+            if (roiSource.Channels() == 1)
+            {
+                using var roiColor = new Mat();
+                Cv2.CvtColor(roiSource, roiColor, ColorConversionCodes.GRAY2BGR);
+                roiColor.CopyTo(new Mat(visualization, roiRect));
+            }
+            else
+            {
+                roiSource.CopyTo(new Mat(visualization, roiRect));
+            }
+            
+            // Draw ROI border
+            Cv2.Rectangle(visualization, roiRect, new Scalar(0, 255, 255), 2);
+        }
+        else
+        {
+            // No ROI -> Show full image
+            visualization = source.Clone();
+            if (visualization.Channels() == 1)
+            {
+                Cv2.CvtColor(visualization, visualization, ColorConversionCodes.GRAY2BGR);
+            }
+        }
+        
+        // Draw blobs with overlays at correct absolute position
+        foreach (var blob in blobs)
+        {
+            // Offset contour to absolute position (if blobs were detected in ROI coordinate space)
+            // Note: If UseRoi is true, 'blobs' were detected on 'roiImage', so coordinates are relative to ROI.
+            // We need to add roiOffset.
+            
+            var absoluteContour = blob.Contour.Select(p => new Point(p.X + roiOffsetX, p.Y + roiOffsetY)).ToArray();
+            
+            // Draw contour in green
+            Cv2.DrawContours(visualization, new[] { absoluteContour }, -1, Scalar.Green, 2);
+            
+            // Draw bounding box in blue (offset)
+            var absBox = new Rect(blob.BoundingBox.X + roiOffsetX, blob.BoundingBox.Y + roiOffsetY, 
+                                  blob.BoundingBox.Width, blob.BoundingBox.Height);
+            Cv2.Rectangle(visualization, absBox, Scalar.Blue, 1);
+            
+            // Draw centroid point in red (offset)
+            Cv2.Circle(visualization, (int)blob.Centroid.X + roiOffsetX, (int)blob.Centroid.Y + roiOffsetY, 4, Scalar.Red, -1);
+        }
+
         var result = VisionResult.Ok();
         result.Success = true;
         result.Blobs = blobs;
-        result.ProcessedImage = binary.Clone();
+        result.ProcessedImage = visualization;
 
         return result;
     }

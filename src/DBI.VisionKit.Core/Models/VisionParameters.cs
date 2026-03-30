@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using OpenCvSharp;
+using System.Xml.Serialization;
 
 namespace DBI.VisionKit.Core;
 
@@ -149,16 +150,40 @@ public partial class VisionParameters : ObservableObject
     private int _roiHeight = 100;
 
     /// <summary>
-    /// Get first ROI as OpenCV Rect (legacy support)
+    /// Get first ROI as OpenCV Rect (legacy support), with Position Adjustment applied
     /// </summary>
-    public Rect GetRoiRect() => _roiRegions.Count > 0 
-        ? _roiRegions[0].ToRect() 
-        : new Rect(RoiX, RoiY, RoiWidth, RoiHeight);
+    public OpenCvSharp.Rect GetRoiRect()
+    {
+        var baseRect = _roiRegions.Count > 0 
+            ? _roiRegions[0].ToRect() 
+            : new OpenCvSharp.Rect(RoiX, RoiY, RoiWidth, RoiHeight);
+            
+        if (_useFixture)
+        {
+            return new OpenCvSharp.Rect(baseRect.X + RuntimeOffset.X, baseRect.Y + RuntimeOffset.Y, baseRect.Width, baseRect.Height);
+        }
+        return baseRect;
+    }
 
     /// <summary>
-    /// Get all ROIs as OpenCV Rects
+    /// Get all ROIs as OpenCV Rects, with Position Adjustment applied
     /// </summary>
-    public List<Rect> GetAllRoiRects() => _roiRegions.Select(r => r.ToRect()).ToList();
+    public List<OpenCvSharp.Rect> GetAllRoiRects()
+    {
+        var rects = _roiRegions.Select(r => r.ToRect()).ToList();
+        if (_useFixture)
+        {
+            for (int i = 0; i < rects.Count; i++)
+            {
+                rects[i] = new OpenCvSharp.Rect(
+                    rects[i].X + RuntimeOffset.X, 
+                    rects[i].Y + RuntimeOffset.Y, 
+                    rects[i].Width, 
+                    rects[i].Height);
+            }
+        }
+        return rects;
+    }
 
     /// <summary>
     /// Add a new ROI region
@@ -185,10 +210,67 @@ public partial class VisionParameters : ObservableObject
             RoiWidth = width;
             RoiHeight = height;
         }
-        
+
         OnPropertyChanged(nameof(RoiRegions));
         return roi;
     }
+
+    #endregion
+
+    #region Position Adjustment (Fixturing)
+
+    [ObservableProperty]
+    private bool _useFixture = false;
+
+    /// <summary>
+    /// The template image used for position Reference
+    /// </summary>
+    [XmlIgnore]
+    public Mat? FixturePattern { get; set; }
+
+    /// <summary>
+    /// The location of the fixture pattern when it was taught (Master Position)
+    /// </summary>
+    [ObservableProperty]
+    private OpenCvSharp.Point _fixtureMasterOrigin;
+
+    /// <summary>
+    /// Current search region for the fixture (relative to image)
+    /// If empty, searches whole image
+    /// </summary>
+    [ObservableProperty]
+    private OpenCvSharp.Rect _fixtureSearchRegion = new OpenCvSharp.Rect(0, 0, 0, 0);
+
+    /// <summary>
+    /// NOT PERSISTED: The calculated offset for the current run.
+    /// (CurrentPos - MasterPos)
+    /// </summary>
+    [XmlIgnore]
+    public OpenCvSharp.Point RuntimeOffset { get; set; } = new OpenCvSharp.Point(0, 0);
+
+    #endregion
+
+    #region Verification (OK/NG)
+
+    /// <summary>
+    /// Master text for OCR verification
+    /// </summary>
+    [ObservableProperty]
+    private string _masterText = string.Empty;
+
+    /// <summary>
+    /// Enable verification against master text
+    /// </summary>
+    [ObservableProperty]
+    private bool _verifyText = false;
+
+    /// <summary>
+    /// Minimum score/confidence to be considered OK
+    /// </summary>
+    [ObservableProperty]
+    private double _minScore = 0.5;
+
+    #endregion
 
     /// <summary>
     /// Remove a ROI by ID
@@ -203,7 +285,7 @@ public partial class VisionParameters : ObservableObject
     /// <summary>
     /// Set ROI from OpenCV Rect (legacy - adds single ROI)
     /// </summary>
-    public void SetRoi(Rect rect)
+    public void SetRoi(OpenCvSharp.Rect rect)
     {
         ClearAllRois();
         AddRoi(rect.X, rect.Y, rect.Width, rect.Height);
@@ -228,7 +310,7 @@ public partial class VisionParameters : ObservableObject
         OnPropertyChanged(nameof(RoiRegions));
     }
 
-    #endregion
+
 
     #region Preset Management
 
@@ -258,7 +340,15 @@ public partial class VisionParameters : ObservableObject
             CannyLowThreshold = CannyLowThreshold,
             CannyHighThreshold = CannyHighThreshold,
             SearchDirection = SearchDirection,
-            PresetName = PresetName
+
+            PresetName = PresetName,
+            UseFixture = UseFixture,
+            FixtureMasterOrigin = FixtureMasterOrigin,
+            FixturePattern = FixturePattern?.Clone(),
+            FixtureSearchRegion = FixtureSearchRegion,
+            VerifyText = VerifyText,
+            MasterText = MasterText,
+            MinScore = MinScore
         };
     }
 
@@ -281,6 +371,13 @@ public partial class VisionParameters : ObservableObject
         CannyHighThreshold = 150;
         SearchDirection = SearchDirection.LeftToRight;
         PresetName = "Default";
+        UseFixture = false;
+        FixtureMasterOrigin = new OpenCvSharp.Point(0, 0);
+        FixtureSearchRegion = new OpenCvSharp.Rect(0, 0, 0, 0);
+        FixturePattern = null;
+        VerifyText = false;
+        MasterText = string.Empty;
+        MinScore = 0.5;
     }
 
     #endregion

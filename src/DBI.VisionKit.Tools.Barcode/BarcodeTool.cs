@@ -32,7 +32,47 @@ public class BarcodeTool : VisionToolBase
                 var result = VisionResult.Ok();
                 result.BarcodeValue = barcodeResult.Text;
                 result.BarcodeFormat = barcodeResult.BarcodeFormat.ToString();
-                result.ProcessedImage = processed.Clone();
+
+                // Create visualization with BLACK background
+                Mat visualization;
+                int roiOffsetX = 0;
+                int roiOffsetY = 0;
+
+                if (parameters.UseRoi)
+                {
+                    // Create black image of original size
+                    visualization = new Mat(source.Size(), MatType.CV_8UC3, Scalar.Black);
+                    
+                    // Get ROI info
+                    var roiRect = parameters.GetRoiRect();
+                    roiOffsetX = roiRect.X;
+                    roiOffsetY = roiRect.Y;
+                    
+                    // Copy ROI content from source to visualization at correct position
+                    using var roiSource = new Mat(source, roiRect);
+                    if (roiSource.Channels() == 1)
+                    {
+                        using var roiColor = new Mat();
+                        Cv2.CvtColor(roiSource, roiColor, ColorConversionCodes.GRAY2BGR);
+                        roiColor.CopyTo(new Mat(visualization, roiRect));
+                    }
+                    else
+                    {
+                        roiSource.CopyTo(new Mat(visualization, roiRect));
+                    }
+                    
+                    // Draw ROI border
+                    Cv2.Rectangle(visualization, roiRect, new Scalar(0, 255, 255), 2);
+                }
+                else
+                {
+                    // No ROI -> Show full image
+                    visualization = source.Clone();
+                    if (visualization.Channels() == 1)
+                    {
+                        Cv2.CvtColor(visualization, visualization, ColorConversionCodes.GRAY2BGR);
+                    }
+                }
 
                 // Calculate bounding box from result points
                 if (barcodeResult.ResultPoints != null && barcodeResult.ResultPoints.Length >= 2)
@@ -43,8 +83,20 @@ public class BarcodeTool : VisionToolBase
                     int maxX = (int)points.Max(p => p.X);
                     int maxY = (int)points.Max(p => p.Y);
                     result.MatchLocation = new Rect(minX, minY, maxX - minX, maxY - minY);
+                    
+                    // Draw barcode region in green (offset by ROI)
+                    var absRect = new Rect(result.MatchLocation.Value.X + roiOffsetX, result.MatchLocation.Value.Y + roiOffsetY,
+                                           result.MatchLocation.Value.Width, result.MatchLocation.Value.Height);
+                    
+                    Cv2.Rectangle(visualization, absRect, Scalar.Green, 2);
+                    
+                    // Draw decoded text
+                    Cv2.PutText(visualization, barcodeResult.Text, 
+                        new Point(absRect.X, absRect.Y - 10), 
+                        HersheyFonts.HersheySimplex, 0.6, Scalar.Yellow, 2);
                 }
 
+                result.ProcessedImage = visualization;
                 return result;
             }
 

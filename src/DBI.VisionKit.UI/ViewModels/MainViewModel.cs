@@ -9,6 +9,7 @@ using DBI.VisionKit.Core.Interfaces;
 using Microsoft.Win32;
 using OpenCvSharp;
 using OpenCvSharp.WpfExtensions;
+using DBI.VisionKit.Core.Services;
 
 namespace DBI.VisionKit.UI.ViewModels;
 
@@ -39,6 +40,8 @@ public partial class MainViewModel : ObservableObject
     private VisionParameters _parameters;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(JudgementColor))]
+    [NotifyPropertyChangedFor(nameof(JudgementText))]
     private VisionResult? _lastResult;
 
     [ObservableProperty]
@@ -525,7 +528,82 @@ public partial class MainViewModel : ObservableObject
         Parameters.CannyLowThreshold = source.CannyLowThreshold;
         Parameters.CannyHighThreshold = source.CannyHighThreshold;
         Parameters.SearchDirection = source.SearchDirection;
+        Parameters.SearchDirection = source.SearchDirection;
         Parameters.PresetName = source.PresetName;
+        
+        // Teach / Verification
+        Parameters.UseFixture = source.UseFixture;
+        Parameters.FixtureMasterOrigin = source.FixtureMasterOrigin;
+        Parameters.FixturePattern = source.FixturePattern?.Clone(); // Deep copy pattern if exists
+        Parameters.MasterText = source.MasterText;
+        Parameters.VerifyText = source.VerifyText;
+        Parameters.MinScore = source.MinScore;
+    }
+
+    #endregion
+
+    #region Teach Mode and Verification
+
+    [ObservableProperty]
+    private bool _isTeachMode;
+
+    public string JudgementColor => LastResult?.Judgement switch
+    {
+        DBI.VisionKit.Core.Judgement.OK => "#00FF00", // Green
+        DBI.VisionKit.Core.Judgement.NG => "#FF0000", // Red
+        _ => "#555555" // Gray
+    };
+
+    public string JudgementText => LastResult?.Judgement switch
+    {
+        DBI.VisionKit.Core.Judgement.OK => "OK",
+        DBI.VisionKit.Core.Judgement.NG => "NG",
+        _ => "--"
+    };
+
+    [RelayCommand]
+    private void TeachFixture()
+    {
+        if (_sourceMat == null || SelectedRoiId <= 0)
+        {
+            StatusText = "Please select a ROI to teach fixture.";
+            return;
+        }
+
+        var region = Parameters.RoiRegions.FirstOrDefault(r => r.Id == SelectedRoiId);
+        if (region == null) return;
+
+        try
+        {
+            PositionAdjustmentService.Train(_sourceMat, region.ToRect(), Parameters);
+            StatusText = $"Fixture Trained! Origin: {Parameters.FixtureMasterOrigin}";
+        }
+        catch (Exception ex)
+        {
+            StatusText = $"Train Failed: {ex.Message}";
+        }
+    }
+
+    [RelayCommand]
+    private void TeachMaster()
+    {
+        if (LastResult == null || !LastResult.Success)
+        {
+            StatusText = "No successful result to teach.";
+            return;
+        }
+
+        if (SelectedTool?.Name == "OCR" && !string.IsNullOrEmpty(LastResult.Text))
+        {
+            Parameters.MasterText = LastResult.Text;
+            Parameters.VerifyText = true;
+            OnPropertyChanged(nameof(Parameters));
+            StatusText = $"Master Text Set: {Parameters.MasterText}";
+        }
+        else
+        {
+            StatusText = "Tool does not support Master Teaching or result logic missing.";
+        }
     }
 
     #endregion

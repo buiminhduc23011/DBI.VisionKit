@@ -2,6 +2,8 @@ using System.Diagnostics;
 using DBI.VisionKit.Core.Interfaces;
 using OpenCvSharp;
 
+using DBI.VisionKit.Core.Services;
+
 namespace DBI.VisionKit.Core.Base;
 
 /// <summary>
@@ -26,8 +28,19 @@ public abstract class VisionToolBase : IVisionTool
                 return VisionResult.Fail("Source image is null or empty");
             }
 
+            // 1. Position Adjustment (Fixturing)
+            // Calculate and set the offset in parameters BEFORE core execution
+            // This ensures all subsequent calls to GetRoiRect() use the shifted coordinates
+            var offset = PositionAdjustmentService.CalculateOffset(source, parameters);
+            parameters.RuntimeOffset = offset;
+
+            // 2. Core Execution
             var result = ExecuteCore(source, parameters);
+            
+            // 3. Post-processing
             result.ExecutionTimeMs = stopwatch.Elapsed.TotalMilliseconds;
+            result.FixtureOffset = offset;
+
             return result;
         }
         catch (Exception ex)
