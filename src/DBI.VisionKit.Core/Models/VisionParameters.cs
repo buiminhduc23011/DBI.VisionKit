@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using OpenCvSharp;
+using System.Text.Json.Serialization;
 
 namespace DBI.VisionKit.Core;
 
@@ -118,11 +119,35 @@ public partial class VisionParameters : ObservableObject
     /// List of ROI regions (supports multiple ROIs)
     /// </summary>
     private List<RoiRegion> _roiRegions = new();
+    private int _nextRoiId = 1;
     
     /// <summary>
     /// Get all ROI regions
     /// </summary>
-    public IReadOnlyList<RoiRegion> RoiRegions => _roiRegions;
+    [JsonInclude]
+    public IReadOnlyList<RoiRegion> RoiRegions
+    {
+        get => _roiRegions;
+        private set
+        {
+            _roiRegions = value?.ToList() ?? new();
+            _nextRoiId = Math.Max(_nextRoiId, _roiRegions.Count == 0 ? 1 : _roiRegions.Max(r => r.Id) + 1);
+        }
+    }
+
+    [JsonInclude]
+    public int NextRoiId { get => _nextRoiId; private set => _nextRoiId = Math.Max(_nextRoiId, value); }
+
+    public void CopyRoiStateFrom(VisionParameters source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var copy = source.Clone();
+        RoiRegions = copy.RoiRegions;
+        _nextRoiId = copy._nextRoiId;
+        RoiX = copy.RoiX; RoiY = copy.RoiY; RoiWidth = copy.RoiWidth; RoiHeight = copy.RoiHeight;
+        UseRoi = copy.UseRoi;
+        OnPropertyChanged(nameof(RoiRegions));
+    }
 
     /// <summary>
     /// Legacy single ROI support - X coordinate
@@ -167,7 +192,7 @@ public partial class VisionParameters : ObservableObject
     {
         var roi = new RoiRegion
         {
-            Id = _roiRegions.Count + 1,
+            Id = _nextRoiId++,
             X = x,
             Y = y,
             Width = width,
@@ -258,7 +283,19 @@ public partial class VisionParameters : ObservableObject
             CannyLowThreshold = CannyLowThreshold,
             CannyHighThreshold = CannyHighThreshold,
             SearchDirection = SearchDirection,
-            PresetName = PresetName
+            PresetName = PresetName,
+            UseRoi = UseRoi,
+            RoiX = RoiX,
+            RoiY = RoiY,
+            RoiWidth = RoiWidth,
+            RoiHeight = RoiHeight,
+            RoiRegions = _roiRegions.Select(r => new RoiRegion
+            {
+                Id = r.Id, Name = r.Name, X = r.X, Y = r.Y,
+                Width = r.Width, Height = r.Height, Color = r.Color,
+                IsSelected = r.IsSelected
+            }).ToList(),
+            NextRoiId = NextRoiId
         };
     }
 

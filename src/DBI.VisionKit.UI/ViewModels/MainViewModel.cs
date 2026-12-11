@@ -512,6 +512,7 @@ public partial class MainViewModel : ObservableObject
 
     private void CopyParameters(VisionParameters source)
     {
+        Parameters.CopyRoiStateFrom(source);
         Parameters.ThresholdValue = source.ThresholdValue;
         Parameters.ThresholdType = source.ThresholdType;
         Parameters.UseAdaptiveThreshold = source.UseAdaptiveThreshold;
