@@ -9,5 +9,6 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\DBI.VisionKit.Tools.Blob\DBI.VisionKit.Tools.Blob.csproj" />
     <ProjectReference Include="..\..\src\DBI.VisionKit.Tools.Caliper\DBI.VisionKit.Tools.Caliper.csproj" />
+    <ProjectReference Include="..\..\src\DBI.VisionKit.Runtime\DBI.VisionKit.Runtime.csproj" />
   </ItemGroup>
 </Project>

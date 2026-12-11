@@ -1,4 +1,4 @@
-﻿using OpenCvSharp;
+using OpenCvSharp;
 
 namespace DBI.VisionKit.Core;
 
@@ -46,7 +46,7 @@ public sealed class FrameCrop : IDisposable
     public void Dispose() => Pixels.Dispose();
 }
 
-public enum PortType { Frame, Region, Pose2D, Distance, Text, Boolean, Verdict }
+public enum PortType { Frame, Region, Pose2D, Distance, Text, Boolean, Verdict, Number }
 public enum Verdict { OK, NG, Undetermined }
 public record Distance(double Value, string Unit, CoordinateSpace Space);
 public record InspectionDiagnostic(string Code, string Message, string? StepId = null, string? PortId = null);

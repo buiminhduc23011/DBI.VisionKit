@@ -23,6 +23,8 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{0AB3BF05
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DBI.VisionKit.Tests", "tests\DBI.VisionKit.Tests\DBI.VisionKit.Tests.csproj", "{FA1B6E84-3ACD-490D-AA59-0D62AC63822E}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DBI.VisionKit.Runtime", "src\DBI.VisionKit.Runtime\DBI.VisionKit.Runtime.csproj", "{72C662E4-675B-4037-A6B0-97E23F676087}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -129,6 +131,18 @@ Global
 		{FA1B6E84-3ACD-490D-AA59-0D62AC63822E}.Release|x64.Build.0 = Release|Any CPU
 		{FA1B6E84-3ACD-490D-AA59-0D62AC63822E}.Release|x86.ActiveCfg = Release|Any CPU
 		{FA1B6E84-3ACD-490D-AA59-0D62AC63822E}.Release|x86.Build.0 = Release|Any CPU
+		{72C662E4-675B-4037-A6B0-97E23F676087}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{72C662E4-675B-4037-A6B0-97E23F676087}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{72C662E4-675B-4037-A6B0-97E23F676087}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{72C662E4-675B-4037-A6B0-97E23F676087}.Debug|x64.Build.0 = Debug|Any CPU
+		{72C662E4-675B-4037-A6B0-97E23F676087}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{72C662E4-675B-4037-A6B0-97E23F676087}.Debug|x86.Build.0 = Debug|Any CPU
+		{72C662E4-675B-4037-A6B0-97E23F676087}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{72C662E4-675B-4037-A6B0-97E23F676087}.Release|Any CPU.Build.0 = Release|Any CPU
+		{72C662E4-675B-4037-A6B0-97E23F676087}.Release|x64.ActiveCfg = Release|Any CPU
+		{72C662E4-675B-4037-A6B0-97E23F676087}.Release|x64.Build.0 = Release|Any CPU
+		{72C662E4-675B-4037-A6B0-97E23F676087}.Release|x86.ActiveCfg = Release|Any CPU
+		{72C662E4-675B-4037-A6B0-97E23F676087}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
