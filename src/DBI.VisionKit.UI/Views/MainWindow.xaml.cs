@@ -1,4 +1,8 @@
 using System.Windows;
+using System.Diagnostics;
+using System.ComponentModel;
+using System.Reflection;
+using System.Windows.Navigation;
 using System.Windows.Input;
 using System.Windows.Shapes;
 using System.Windows.Controls;
@@ -13,6 +17,19 @@ namespace DBI.VisionKit.UI.Views;
 /// </summary>
 public partial class MainWindow
 {
+    private void OpenDbiWebsite(object sender, RequestNavigateEventArgs e)
+    {
+        e.Handled = true;
+        try
+        {
+            Process.Start(new ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true });
+        }
+        catch (Win32Exception)
+        {
+            MessageBox.Show(this, $"Open {e.Uri} in your browser.", "DBI VisionKit");
+        }
+    }
+
     private void OpenInspection(object sender, RoutedEventArgs e) =>
         new InspectionWindow { Owner = this }.ShowDialog();
 
@@ -22,6 +39,12 @@ public partial class MainWindow
     public MainWindow()
     {
         InitializeComponent();
+        Width = Math.Min(Width, SystemParameters.WorkArea.Width);
+        Height = Math.Min(Height, SystemParameters.WorkArea.Height);
+        var assembly = typeof(MainWindow).Assembly;
+        var version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0]
+            ?? assembly.GetName().Version?.ToString();
+        VersionLabel.Text = $"VisionKit v{version}";
         _viewModel = App.ServiceProvider.GetRequiredService<MainViewModel>();
         DataContext = _viewModel;
         

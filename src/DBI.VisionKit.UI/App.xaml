@@ -15,7 +15,12 @@
             <SolidColorBrush x:Key="PrimaryBrush" Color="#0051FF"/>
             <SolidColorBrush x:Key="DarkPrimaryBrush" Color="#003DB3"/>
             <SolidColorBrush x:Key="LightPrimaryBrush" Color="#3378FF"/>
-            <SolidColorBrush x:Key="PrimaryTextBrush" Color="White"/>
+            <SolidColorBrush x:Key="WorkspaceBrush" Color="#EEF2F6"/>
+            <SolidColorBrush x:Key="PanelBrush" Color="White"/>
+            <SolidColorBrush x:Key="PanelHeaderBrush" Color="#E2E9F1"/>
+            <SolidColorBrush x:Key="InkBrush" Color="#192C42"/>
+            <SolidColorBrush x:Key="SecondaryInkBrush" Color="#465A70"/>
+            <SolidColorBrush x:Key="ImageWellBrush" Color="#202A36"/>
         </ResourceDictionary>
     </Application.Resources>
 </Application>
