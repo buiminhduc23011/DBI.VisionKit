@@ -18,17 +18,22 @@ public sealed class RecipeStore
         return recipe;
     }
 
-    public async Task SaveAsync(string path, Recipe recipe, CancellationToken cancellationToken = default)
+    public Task SaveAsync(string path, Recipe recipe, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(recipe);
         if (recipe.SchemaVersion != 1) throw new InvalidDataException("Unsupported recipe schema version.");
+        return WriteJsonAsync(path,recipe,cancellationToken);
+    }
+
+    public static async Task WriteJsonAsync<T>(string path, T value, CancellationToken cancellationToken = default)
+    {
         var destination = Path.GetFullPath(path);
         var temporary = Path.Combine(Path.GetDirectoryName(destination)!, $".{Path.GetFileName(destination)}.{Guid.NewGuid():N}.tmp");
         try
         {
             await using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough))
             {
-                await JsonSerializer.SerializeAsync(stream, recipe, cancellationToken: cancellationToken);
+                await JsonSerializer.SerializeAsync(stream, value, cancellationToken: cancellationToken);
                 await stream.FlushAsync(cancellationToken);
                 stream.Flush(true);
             }

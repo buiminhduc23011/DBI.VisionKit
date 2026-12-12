@@ -7,6 +7,55 @@ namespace DBI.VisionKit.Tests;
 public class GraphExecution
 {
     [Fact]
+    public async Task InvalidNumericOutputsFaultBeforeDownstreamToolsRun()
+    {
+        var cases = new (PortType Type,string? Unit,object Invalid,object Valid)[]
+        {
+            (PortType.Number,null,double.NaN,1.5),
+            (PortType.Number,null,float.PositiveInfinity,1.5f),
+            (PortType.Distance,"mm",new Distance(double.NegativeInfinity,"mm",CoordinateSpace.Calibrated),new Distance(2,"mm",CoordinateSpace.Calibrated)),
+            (PortType.Distance,"mm",new Distance(2,"mm",(CoordinateSpace)99),new Distance(2,"mm",CoordinateSpace.Calibrated)),
+            (PortType.Pose2D,null,new Pose2D(double.NaN,0,0),new Pose2D(1,2,30)),
+            (PortType.Pose2D,null,new Pose2D(0,0,double.PositiveInfinity),new Pose2D(1,2,30)),
+            (PortType.Point,"mm",new OpenCvSharp.Point2d(1,double.NaN),new OpenCvSharp.Point2d(1,2)),
+            (PortType.Verdict,null,(Verdict)42,Verdict.OK)
+        };
+        foreach (var (type,unit,invalid,valid) in cases)
+        foreach (var (value,expectedStatus) in new[] { (invalid,GraphRunStatus.Faulted),(valid,GraphRunStatus.Completed) })
+        {
+            int calls = 0;
+            var registry = new ToolRegistry();
+            registry.Register(new("source","1",[],[new("out",type,Unit:unit)]),() => new ValueTool(value));
+            registry.Register(new("consumer","1",[new("in",type,Unit:unit)],[]),() => new ConsumerTool(() => calls++));
+            var recipe = new Recipe { Nodes = { new("source","source"),new("consumer","consumer") },
+                Links = { new("source","out","consumer","in") }, Outputs = { new("result","source","out") } };
+            using var result = await new VisionRuntime(registry).RunAsync(recipe);
+            Assert.Equal(expectedStatus,result.Status);
+            Assert.Equal(expectedStatus == GraphRunStatus.Completed ? 1 : 0,calls);
+            if (expectedStatus == GraphRunStatus.Faulted)
+            {
+                Assert.Contains("Invalid value for output out",result.Nodes["source"].Diagnostic);
+                Assert.Empty(result.Outputs);
+            }
+        }
+    }
+
+    private sealed class ValueTool(object value) : IGraphTool
+    {
+        public Task<IReadOnlyDictionary<string,object?>> ExecuteAsync(RecipeNode node,IReadOnlyDictionary<string,object?> inputs,CancellationToken token) =>
+            Task.FromResult<IReadOnlyDictionary<string,object?>>(new Dictionary<string,object?> { ["out"] = value });
+    }
+
+    private sealed class ConsumerTool(Action called) : IGraphTool
+    {
+        public Task<IReadOnlyDictionary<string,object?>> ExecuteAsync(RecipeNode node,IReadOnlyDictionary<string,object?> inputs,CancellationToken token)
+        {
+            called();
+            return Task.FromResult<IReadOnlyDictionary<string,object?>>(new Dictionary<string,object?>());
+        }
+    }
+
+    [Fact]
     public void RejectsCycleAndMismatchedUnitWithNodeDiagnostics()
     {
         var catalog = new ToolRegistry();

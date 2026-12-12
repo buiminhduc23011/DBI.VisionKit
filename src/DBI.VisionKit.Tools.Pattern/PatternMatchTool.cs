@@ -59,6 +59,31 @@ public class PatternMatchTool : VisionToolBase, IDisposable
                 if (deviation.Val0 == 0) return VisionResult.Fail("Template has no grayscale contrast");
             }
 
+            if (parameters.AngleLimit != 0 || parameters.MinScalePercent != 100 || parameters.MaxScalePercent != 100)
+            {
+                if (parameters.MatchMethod != TemplateMatchModes.CCoeffNormed)
+                    return VisionResult.Fail("Rotation and scale search require normalized correlation coefficient matching.");
+                var match = RotatedPatternSearch.Find(sourceGray,templateGray,parameters.AngleLimit,parameters.AngleStep,
+                    parameters.MinScalePercent,parameters.MaxScalePercent,parameters.ScaleStepPercent,CancellationToken.None);
+                if (match.Score < parameters.MatchThreshold)
+                    return VisionResult.Fail($"No match above threshold ({match.Score:F3} < {parameters.MatchThreshold:F3})");
+                Point Corner(int x,int y)
+                {
+                    var point = match.Pose.ToFrame(new(x,y));
+                    return new((int)Math.Round(point.X),(int)Math.Round(point.Y));
+                }
+                Point[] corners = [Corner(0,0), Corner(template.Width-1,0),
+                    Corner(template.Width-1,template.Height-1),Corner(0,template.Height-1)];
+                var rotated = VisionResult.Ok();
+                rotated.MatchLocation = Cv2.BoundingRect(corners);
+                rotated.MatchPose = match.Pose;
+                rotated.MatchScore = match.Score;
+                using var drawn = source.Clone();
+                Cv2.Polylines(drawn,[corners.Select(p => new Point(p.X+bounds.X,p.Y+bounds.Y)).ToArray()],true,Scalar.Green,2);
+                rotated.ProcessedImage = drawn.Clone();
+                return rotated;
+            }
+
             // Validate template size
             if (templateGray.Width > sourceGray.Width || templateGray.Height > sourceGray.Height)
             {
@@ -102,6 +127,7 @@ public class PatternMatchTool : VisionToolBase, IDisposable
             var result = VisionResult.Ok();
             result.MatchLocation = new Rect(matchLoc.X, matchLoc.Y, template.Width, template.Height);
             result.MatchScore = score;
+            result.MatchPose = new(matchLoc.X,matchLoc.Y,0);
 
             // Create visualization
             using var visualization = source.Clone();

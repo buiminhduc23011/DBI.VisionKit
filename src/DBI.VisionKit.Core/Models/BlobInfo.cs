@@ -7,6 +7,9 @@ namespace DBI.VisionKit.Core;
 /// </summary>
 public class BlobInfo
 {
+    public static double PrincipalAngleDegrees(Moments moments) =>
+        0.5 * Math.Atan2(2 * moments.Mu11,moments.Mu20 - moments.Mu02) * 180 / Math.PI;
+
     /// <summary>
     /// Unique ID of the blob
     /// </summary>

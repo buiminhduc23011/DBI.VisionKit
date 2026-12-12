@@ -4,20 +4,29 @@ using System.Text.Json.Serialization;
 
 namespace DBI.VisionKit.Core;
 
-public enum CoordinateSpace { Frame, Part }
+public enum CoordinateSpace { Frame, Part, Calibrated }
 public enum RegionRole { Include, Exclude }
 public enum RegionKind { Rectangle, RotatedRectangle, Circle, Ellipse, Polygon }
 public readonly record struct Pose2D(double X, double Y, double AngleDegrees)
 {
+    // Zero is the backing value for unit scale so default(Pose2D) remains the identity transform.
+    private readonly double scale;
+    public double Scale
+    {
+        get => scale == 0 ? 1 : scale;
+        init => scale = double.IsFinite(value) && value > 0
+            ? (value == 1 ? 0 : value) : throw new ArgumentOutOfRangeException(nameof(Scale));
+    }
+
     public Point2d ToFrame(Point2d p)
     {
         var a = AngleDegrees * Math.PI / 180;
-        return new(p.X * Math.Cos(a) - p.Y * Math.Sin(a) + X, p.X * Math.Sin(a) + p.Y * Math.Cos(a) + Y);
+        return new((p.X * Math.Cos(a) - p.Y * Math.Sin(a))*Scale + X, (p.X * Math.Sin(a) + p.Y * Math.Cos(a))*Scale + Y);
     }
     public Point2d ToPart(Point2d p)
     {
         var a = AngleDegrees * Math.PI / 180;
-        var x = p.X - X; var y = p.Y - Y;
+        var x = (p.X - X)/Scale; var y = (p.Y - Y)/Scale;
         return new(x * Math.Cos(a) + y * Math.Sin(a), -x * Math.Sin(a) + y * Math.Cos(a));
     }
 }
@@ -35,6 +44,7 @@ public record Region(string Id, RegionKind Kind, double X, double Y, double Widt
     }
     public void Validate()
     {
+        if (Space is not (CoordinateSpace.Frame or CoordinateSpace.Part)) throw new ArgumentException("Region must use frame or part coordinates");
         if (string.IsNullOrWhiteSpace(Id) || !double.IsFinite(X) || !double.IsFinite(Y) || !double.IsFinite(Width) || !double.IsFinite(Height) || !double.IsFinite(AngleDegrees)) throw new ArgumentException("Invalid region");
         if (Kind != RegionKind.Polygon) { if (Width <= 0 || Height <= 0) throw new ArgumentException("Invalid region dimensions"); return; }
         if (Vertices is null || Vertices.Length < 3 || Vertices.Any(p => !double.IsFinite(p.X) || !double.IsFinite(p.Y))) throw new ArgumentException("Invalid polygon");

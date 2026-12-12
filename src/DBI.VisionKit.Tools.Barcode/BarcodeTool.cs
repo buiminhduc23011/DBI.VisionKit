@@ -19,7 +19,7 @@ public class BarcodeTool : VisionToolBase
         try
         {
             // Apply ROI cropping if enabled
-            using var roiImage = ApplyRoi(source, parameters);
+            using var roiImage = ApplyRoi(source, parameters, out var bounds);
             
             // Pre-process for better barcode detection
             using var processed = PreProcessForBarcode(roiImage, parameters);
@@ -42,7 +42,7 @@ public class BarcodeTool : VisionToolBase
                     int minY = (int)points.Min(p => p.Y);
                     int maxX = (int)points.Max(p => p.X);
                     int maxY = (int)points.Max(p => p.Y);
-                    result.MatchLocation = new Rect(minX, minY, maxX - minX, maxY - minY);
+                    result.MatchLocation = new Rect(minX + bounds.X, minY + bounds.Y, maxX - minX, maxY - minY);
                 }
 
                 return result;
@@ -62,7 +62,7 @@ public class BarcodeTool : VisionToolBase
         var gray = ToGrayscale(source);
 
         // Optional: Apply threshold for better contrast
-        if (parameters.ThresholdValue > 0)
+        if (parameters.ThresholdValue > 0 || parameters.UseAdaptiveThreshold)
         {
             using var blurred = ApplyBlur(gray, parameters.BlurKernelSize);
             gray.Dispose();

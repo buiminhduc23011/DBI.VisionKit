@@ -39,6 +39,48 @@ public partial class VisionParameters : ObservableObject
 
     #region Blob Parameters
 
+    [ObservableProperty]
+    private BlobMorphology[] _blobMorphologySteps = [];
+
+    // Zero selects the existing threshold-based segmentation.
+    [ObservableProperty] private int _blobUnitWeightLevel;
+    [ObservableProperty] private bool _useSoftBlobThreshold;
+    [ObservableProperty] private bool _useDynamicBlobThreshold;
+    [ObservableProperty] private int _blobSoftLow = 64;
+    [ObservableProperty] private int _blobSoftHigh = 192;
+
+    [ObservableProperty] private double _blobSoftLowPercent = 25;
+    [ObservableProperty] private double _blobSoftHighPercent = 75;
+    [ObservableProperty] private int _blobSoftSteps = 16;
+
+    public void ValidateSoftBlobThreshold(int maxLevel)
+    {
+        if (UseRelativeBlobThreshold)
+        {
+            ValidateRelativeBlobThreshold();
+            if (!double.IsFinite(BlobSoftLowPercent) || !double.IsFinite(BlobSoftHighPercent) ||
+                BlobSoftLowPercent < 0 || BlobSoftHighPercent > 100 || BlobSoftLowPercent >= BlobSoftHighPercent)
+                throw new ArgumentException("Soft threshold percentages require 0 <= low < high <= 100.");
+            if (BlobSoftSteps is < 1 or > 65535) throw new ArgumentException("Choose 1 to 65535 softness steps.");
+            return;
+        }
+        if (BlobSoftLow < 0 || BlobSoftHigh > maxLevel || BlobSoftLow >= BlobSoftHigh)
+            throw new ArgumentException($"Soft thresholds require 0 <= low < high <= {maxLevel}.");
+    }
+    [ObservableProperty] private bool _useRelativeBlobThreshold;
+    [ObservableProperty] private double _blobLeftTailPercent = 5;
+    [ObservableProperty] private double _blobRightTailPercent = 5;
+    [ObservableProperty] private double _blobThresholdPercent = 50;
+
+    public void ValidateRelativeBlobThreshold()
+    {
+        if (!double.IsFinite(BlobLeftTailPercent) || !double.IsFinite(BlobRightTailPercent) ||
+            BlobLeftTailPercent < 0 || BlobRightTailPercent < 0 || BlobLeftTailPercent + BlobRightTailPercent >= 100)
+            throw new ArgumentException("Tail percentages must be nonnegative and total less than 100.");
+        if (!UseSoftBlobThreshold && (!double.IsFinite(BlobThresholdPercent) || BlobThresholdPercent is < 0 or > 100))
+            throw new ArgumentException("Relative threshold percentage must be between 0 and 100.");
+    }
+
     /// <summary>
     /// Minimum contour area to detect
     /// </summary>
@@ -80,6 +122,12 @@ public partial class VisionParameters : ObservableObject
     [ObservableProperty]
     private double _matchThreshold = 0.8;
 
+    [ObservableProperty] private int _angleLimit;
+    [ObservableProperty] private int _angleStep = 5;
+    [ObservableProperty] private int _minScalePercent = 100;
+    [ObservableProperty] private int _maxScalePercent = 100;
+    [ObservableProperty] private int _scaleStepPercent = 5;
+
     /// <summary>
     /// Template matching method
     /// </summary>
@@ -107,6 +155,13 @@ public partial class VisionParameters : ObservableObject
     /// </summary>
     [ObservableProperty]
     private SearchDirection _searchDirection = SearchDirection.LeftToRight;
+
+    [ObservableProperty] private EdgePolarity _firstPolarity;
+    [ObservableProperty] private EdgePolarity _secondPolarity;
+    [ObservableProperty] private EdgePairSelection _pairSelection;
+    [ObservableProperty] private double _expectedWidth;
+    [ObservableProperty] private int _minimumContrast;
+
 
     #endregion
 
@@ -275,6 +330,19 @@ public partial class VisionParameters : ObservableObject
         {
             ThresholdValue = ThresholdValue,
             ThresholdType = ThresholdType,
+            UseSoftBlobThreshold = UseSoftBlobThreshold,
+            UseDynamicBlobThreshold = UseDynamicBlobThreshold,
+            BlobSoftLow = BlobSoftLow,
+            BlobSoftHigh = BlobSoftHigh,
+            BlobSoftLowPercent = BlobSoftLowPercent,
+            BlobSoftHighPercent = BlobSoftHighPercent,
+            BlobSoftSteps = BlobSoftSteps,
+            BlobUnitWeightLevel = BlobUnitWeightLevel,
+            UseRelativeBlobThreshold = UseRelativeBlobThreshold,
+            BlobLeftTailPercent = BlobLeftTailPercent,
+            BlobRightTailPercent = BlobRightTailPercent,
+            BlobThresholdPercent = BlobThresholdPercent,
+            BlobMorphologySteps = BlobMorphologySteps.ToArray(),
             UseAdaptiveThreshold = UseAdaptiveThreshold,
             BlurKernelSize = BlurKernelSize,
             MinArea = MinArea,
@@ -283,10 +351,20 @@ public partial class VisionParameters : ObservableObject
             TessdataPath = TessdataPath,
             TemplatePath = TemplatePath,
             MatchThreshold = MatchThreshold,
+            AngleLimit = AngleLimit,
+            AngleStep = AngleStep,
+            MinScalePercent = MinScalePercent,
+            MaxScalePercent = MaxScalePercent,
+            ScaleStepPercent = ScaleStepPercent,
             MatchMethod = MatchMethod,
             CannyLowThreshold = CannyLowThreshold,
             CannyHighThreshold = CannyHighThreshold,
             SearchDirection = SearchDirection,
+            FirstPolarity = FirstPolarity,
+            SecondPolarity = SecondPolarity,
+            PairSelection = PairSelection,
+            ExpectedWidth = ExpectedWidth,
+            MinimumContrast = MinimumContrast,
             PresetName = PresetName,
             UseRoi = UseRoi,
             RoiX = RoiX,
@@ -310,6 +388,18 @@ public partial class VisionParameters : ObservableObject
     {
         ThresholdValue = 127;
         ThresholdType = ThresholdTypes.Binary;
+        UseSoftBlobThreshold = false;
+        UseDynamicBlobThreshold = false;
+        BlobSoftLow = 64;
+        BlobSoftHigh = 192;
+        BlobSoftLowPercent = 25;
+        BlobSoftHighPercent = 75;
+        BlobSoftSteps = 16;
+        BlobUnitWeightLevel = 0;
+        UseRelativeBlobThreshold = false;
+        BlobLeftTailPercent = BlobRightTailPercent = 5;
+        BlobThresholdPercent = 50;
+        BlobMorphologySteps = [];
         UseAdaptiveThreshold = false;
         BlurKernelSize = 5;
         MinArea = 100;
@@ -318,10 +408,20 @@ public partial class VisionParameters : ObservableObject
         TessdataPath = "./tessdata";
         TemplatePath = null;
         MatchThreshold = 0.8;
+        AngleLimit = 0;
+        AngleStep = 5;
+        MinScalePercent = 100;
+        MaxScalePercent = 100;
+        ScaleStepPercent = 5;
         MatchMethod = TemplateMatchModes.CCoeffNormed;
         CannyLowThreshold = 50;
         CannyHighThreshold = 150;
         SearchDirection = SearchDirection.LeftToRight;
+        FirstPolarity = default;
+        SecondPolarity = default;
+        PairSelection = default;
+        ExpectedWidth = default;
+        MinimumContrast = default;
         PresetName = "Default";
     }
 
@@ -338,3 +438,9 @@ public enum SearchDirection
     TopToBottom,
     BottomToTop
 }
+
+public enum BlobMorphology { Erode, Dilate, Open, Close }
+
+public enum EdgePolarity { Any, DarkToLight, LightToDark }
+
+public enum EdgePairSelection { WidestOrExpected, First, Last, Strongest }

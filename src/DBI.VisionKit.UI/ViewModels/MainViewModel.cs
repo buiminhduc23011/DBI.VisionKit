@@ -47,6 +47,8 @@ public partial class MainViewModel : ObservableObject
     public bool IsBlobSelected => SelectedTool is BlobTool;
     public bool IsOcrSelected => SelectedTool is OcrTool;
     public bool UsesThreshold => IsBlobSelected || IsOcrSelected || SelectedTool is BarcodeTool;
+    public EdgePolarity[] EdgePolarities { get; } = Enum.GetValues<EdgePolarity>();
+    public EdgePairSelection[] EdgePairSelections { get; } = Enum.GetValues<EdgePairSelection>();
     public SearchDirection[] SearchDirections { get; } = Enum.GetValues<SearchDirection>();
     public bool IsPatternSelected => SelectedTool is PatternMatchTool;
 
@@ -64,6 +66,7 @@ public partial class MainViewModel : ObservableObject
         { Text: { } text } result => $"{text}  ({result.MatchScore:P1})",
         { BarcodeValue: { } value } result => $"{result.BarcodeFormat}  {value}",
         { Blobs: { } blobs } => $"Blobs: {blobs.Count}",
+        { MatchPose: {} pose } result when pose.AngleDegrees != 0 || pose.Scale != 1 => $"Match: {result.MatchScore:P1} at ({pose.X}, {pose.Y}), {pose.AngleDegrees} deg, scale {pose.Scale:P0} in search region",
         { MatchLocation: { } box } result => $"Match: {result.MatchScore:P1} at ({box.X}, {box.Y}) in search region",
         { EdgePoints: { Count: >= 2 } } result => $"Distance: {result.MeasuredDistance:F2} px",
         _ => "Completed"
@@ -584,11 +587,24 @@ public partial class MainViewModel : ObservableObject
         }
     }
 
-    private void CopyParameters(VisionParameters source)
+    internal void CopyParameters(VisionParameters source)
     {
         Parameters.CopyRoiStateFrom(source);
         Parameters.ThresholdValue = source.ThresholdValue;
         Parameters.ThresholdType = source.ThresholdType;
+        Parameters.UseSoftBlobThreshold = source.UseSoftBlobThreshold;
+        Parameters.UseDynamicBlobThreshold = source.UseDynamicBlobThreshold;
+        Parameters.BlobSoftLow = source.BlobSoftLow;
+        Parameters.BlobSoftHigh = source.BlobSoftHigh;
+        Parameters.BlobSoftLowPercent = source.BlobSoftLowPercent;
+        Parameters.BlobSoftHighPercent = source.BlobSoftHighPercent;
+        Parameters.BlobSoftSteps = source.BlobSoftSteps;
+        Parameters.BlobUnitWeightLevel = source.BlobUnitWeightLevel;
+        Parameters.UseRelativeBlobThreshold = source.UseRelativeBlobThreshold;
+        Parameters.BlobLeftTailPercent = source.BlobLeftTailPercent;
+        Parameters.BlobRightTailPercent = source.BlobRightTailPercent;
+        Parameters.BlobThresholdPercent = source.BlobThresholdPercent;
+        Parameters.BlobMorphologySteps = source.BlobMorphologySteps.ToArray();
         Parameters.UseAdaptiveThreshold = source.UseAdaptiveThreshold;
         Parameters.BlurKernelSize = source.BlurKernelSize;
         Parameters.MinArea = source.MinArea;
@@ -597,10 +613,20 @@ public partial class MainViewModel : ObservableObject
         Parameters.TessdataPath = source.TessdataPath;
         Parameters.TemplatePath = source.TemplatePath;
         Parameters.MatchThreshold = source.MatchThreshold;
+        Parameters.AngleLimit = source.AngleLimit;
+        Parameters.AngleStep = source.AngleStep;
+        Parameters.MinScalePercent = source.MinScalePercent;
+        Parameters.MaxScalePercent = source.MaxScalePercent;
+        Parameters.ScaleStepPercent = source.ScaleStepPercent;
         Parameters.MatchMethod = source.MatchMethod;
         Parameters.CannyLowThreshold = source.CannyLowThreshold;
         Parameters.CannyHighThreshold = source.CannyHighThreshold;
         Parameters.SearchDirection = source.SearchDirection;
+        Parameters.FirstPolarity = source.FirstPolarity;
+        Parameters.SecondPolarity = source.SecondPolarity;
+        Parameters.PairSelection = source.PairSelection;
+        Parameters.ExpectedWidth = source.ExpectedWidth;
+        Parameters.MinimumContrast = source.MinimumContrast;
         Parameters.PresetName = source.PresetName;
     }
 

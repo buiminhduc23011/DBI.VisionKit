@@ -7,6 +7,7 @@ public sealed record RecipeNode(string Id, string TypeId)
     public System.Text.Json.JsonElement? Parameters { get; init; }
 }
 public sealed record RecipeLink(string FromNode, string FromPort, string ToNode, string ToPort);
+public sealed record RecipeOutput(string Name,string FromNode,string FromPort);
 public sealed class Recipe
 {
     public int SchemaVersion { get; set; } = 1;
@@ -14,8 +15,10 @@ public sealed class Recipe
     public int Revision { get; set; } = 1;
     public List<RecipeNode> Nodes { get; set; } = new();
     public List<RecipeLink> Links { get; set; } = new();
+    public List<RecipeOutput> Outputs { get; set; } = new();
     public Dictionary<string, byte[]> Assets { get; set; } = new(StringComparer.Ordinal);
 }
+/// <summary>Frame outputs transfer their lifetime to the graph run and remain valid until its result is disposed.</summary>
 public interface IGraphTool { Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(RecipeNode node, IReadOnlyDictionary<string, object?> inputs, CancellationToken cancellationToken); }
 public interface IAssetGraphTool : IGraphTool
 {
@@ -32,6 +35,7 @@ public sealed class ToolRegistry
     internal HashSet<string> MergeTypes { get; } = new(StringComparer.Ordinal);
     private readonly Dictionary<string,(ToolDescriptor Descriptor, Func<IGraphTool> Factory)> _types = new(StringComparer.Ordinal);
     public void Register(ToolDescriptor descriptor, Func<IGraphTool> factory) => _types.Add(descriptor.TypeId,(descriptor,factory));
+    public IEnumerable<ToolDescriptor> Tools => _types.Values.Select(entry => entry.Descriptor);
     internal IGraphTool Create(string id) => _types[id].Factory();
     public bool TryDescribe(string id, out ToolDescriptor? descriptor)
     {
@@ -52,6 +56,16 @@ public sealed class GraphValidator(ToolRegistry registry)
             if (!registry.TryDescribe(node.TypeId,out _)) errors.Add(new("ToolTypeUnavailable","Tool type unavailable",node.Id));
         }
         var incoming = new HashSet<(string,string)>();
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        if (recipe.Outputs == null) errors.Add(new("InvalidOutputs","Missing output collection"));
+        else foreach (var output in recipe.Outputs)
+        {
+            if (output == null || string.IsNullOrWhiteSpace(output.Name) || !names.Add(output.Name))
+                errors.Add(new("InvalidOutputName","Block outputs require unique, nonempty names"));
+            else if (output.FromNode == null || !nodes.TryGetValue(output.FromNode,out var node) ||
+                !registry.TryDescribe(node.TypeId,out var type) || !type!.Outputs.Any(port => port.Id == output.FromPort))
+                errors.Add(new("InvalidOutputSource","Block output source is unavailable",output.FromNode,output.FromPort));
+        }
         var edges = nodes.Keys.ToDictionary(x=>x,_=>new List<string>(),StringComparer.Ordinal);
         var indegree = nodes.Keys.ToDictionary(x=>x,_=>0,StringComparer.Ordinal);
         foreach (var link in recipe.Links)

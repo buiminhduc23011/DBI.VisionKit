@@ -43,4 +43,40 @@ public class RoiContractCaliper
         Assert.True(result.Result.Success,result.Result.ErrorMessage);
         Assert.All(result.Result.EdgePoints!, p => Assert.InRange(p.X,24,35));
     }
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void ParameterRoiReturnsCoordinatesInInputImage(bool clipped, bool projection)
+    {
+        using var image = new Mat(80,100,MatType.CV_8UC1,Scalar.Black);
+        Cv2.Rectangle(image,new Rect(25,25,10,10),Scalar.White,-1);
+        var parameters = new VisionParameters { CannyLowThreshold = 20, CannyHighThreshold = 40 };
+        parameters.SetRoi(clipped ? new Rect(-10,20,55,20) : new Rect(20,20,25,20));
+        var tool = new DBI.VisionKit.Tools.Caliper.CaliperTool { CenterLineOnly = true, UseProjection = projection, UseSubpixel = true };
+        var result = tool.Execute(image,parameters);
+        using var overlay = result.ProcessedImage;
+        Assert.True(result.Success,result.ErrorMessage);
+        Assert.Equal(new[] { 24,34 }, result.EdgePoints!.Select(p => p.X));
+        Assert.All(result.EdgePoints!, p => Assert.Equal(30,p.Y));
+        Assert.All(result.SubpixelEdgePoints!, p => Assert.Equal(30,p.Y));
+        Assert.InRange(result.SubpixelEdgePoints![0].X,24,25);
+        Assert.InRange(result.SubpixelEdgePoints![1].X,34,35);
+    }
+
+    [Fact]
+    public void AdapterTranslatesSubpixelAndIntegerPointsToFrameCoordinates()
+    {
+        using var image = new Mat(80,100,MatType.CV_8UC1,Scalar.Black);
+        Cv2.Rectangle(image,new Rect(25,25,10,10),Scalar.White,-1);
+        using var frame = Frame.CopyOf(image,"f");
+        var tool = new DBI.VisionKit.Tools.Caliper.CaliperTool { CenterLineOnly = true, UseSubpixel = true };
+        using var result = LegacyToolAdapter.Run(tool,frame,new VisionParameters { CannyLowThreshold = 20, CannyHighThreshold = 40 },new Rect(20,20,25,20));
+        Assert.True(result.Result.Success,result.Result.ErrorMessage);
+        Assert.Equal(new[] { 24,34 },result.Result.EdgePoints!.Select(p => p.X));
+        Assert.InRange(result.Result.SubpixelEdgePoints![0].X,24,25);
+        Assert.InRange(result.Result.SubpixelEdgePoints![1].X,34,35);
+        Assert.All(result.Result.SubpixelEdgePoints!,p => Assert.Equal(30,p.Y));
+    }
 }

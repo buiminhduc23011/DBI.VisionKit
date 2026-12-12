@@ -29,6 +29,10 @@
   <!-- Copy tessdata to output -->
   <ItemGroup>
     <Resource Include="Assets\icon.png" />
+    <Content Include="..\..\samples\Caliper\part.vision.json"
+             LinkBase="Samples\Caliper" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
+    <Content Include="..\..\samples\Caliper\images\*.png"
+             LinkBase="Samples\Caliper\images" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
     <None Include="tessdata\**" CopyToOutputDirectory="PreserveNewest" LinkBase="tessdata" />
   </ItemGroup>
 

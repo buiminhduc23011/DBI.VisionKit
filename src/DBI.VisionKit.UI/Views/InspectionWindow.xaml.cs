@@ -28,30 +28,75 @@ public partial class InspectionWindow : System.Windows.Window
     private Pose2D? pose;
     private string recipeId = Guid.NewGuid().ToString();
     private int revision;
+    private string[] imageFiles = [];
+    private int imageIndex;
+    private string frameId = "studio";
     private const string ImageFilter = "Images|*.png;*.bmp;*.jpg;*.jpeg;*.tif";
     private const string RecipeFilter = "VisionKit inspection|*.vision.json|JSON|*.json";
 
     public InspectionWindow()
     {
         InitializeComponent();
+        ((System.Windows.Controls.Panel)Surface.Parent).Children.Remove(Surface);
+        ImageViewer.ImageSurface = Surface;
         Direction.ItemsSource = Enum.GetValues<SearchDirection>();
         Direction.SelectedIndex = 0;
+        FirstPolarity.ItemsSource = SecondPolarity.ItemsSource = Enum.GetValues<EdgePolarity>();
+        FirstPolarity.SelectedIndex = SecondPolarity.SelectedIndex = 0;
+        PairSelection.ItemsSource = Enum.GetValues<EdgePairSelection>();
+        PairSelection.SelectedIndex = 0;
+        PairSelection.SelectionChanged += (_,_) => ExpectedWidth.IsEnabled = PairSelection.SelectedItem is EdgePairSelection.WidestOrExpected;
         Closed += (_, _) => { lifetime.Cancel(); image?.Dispose(); lifetime.Dispose(); };
     }
+
+    private CaliperScoringSettings? scoring;
 
     private void ReferenceClick(object sender, RoutedEventArgs e) => PickImage(true);
     private void ImageClick(object sender, RoutedEventArgs e) => PickImage(false);
     private void PickImage(bool referenceImage)
     {
-        var dialog = new OpenFileDialog { Filter = ImageFilter };
-        if (dialog.ShowDialog(this) == true) LoadImage(dialog.FileName, referenceImage);
+        var dialog = new OpenFileDialog { Filter = ImageFilter, Multiselect = !referenceImage };
+        if (dialog.ShowDialog(this) != true) return;
+        if (referenceImage) LoadImage(dialog.FileName, true);
+        else LoadSequence(dialog.FileNames);
+    }
+
+    internal void LoadSequence(string[] paths)
+    {
+        if (paths.Length == 0) return;
+        imageFiles = paths.ToArray();
+        ShowFrame(0);
+    }
+
+    private void FirstClick(object sender, RoutedEventArgs e) => ShowFrame(0);
+    private void LastClick(object sender, RoutedEventArgs e) => ShowFrame(imageFiles.Length - 1);
+    private void PreviousClick(object sender, RoutedEventArgs e) => ShowFrame(imageIndex - 1);
+    private void NextClick(object sender, RoutedEventArgs e) => ShowFrame(imageIndex + 1);
+
+    private void ShowFrame(int index)
+    {
+        imageIndex = index;
+        DisplayImage(imageFiles[index], false);
+        PreviousImage.IsEnabled = index > 0;
+        NextImage.IsEnabled = index + 1 < imageFiles.Length;
+        FrameLabel.Text = $"{index + 1} / {imageFiles.Length}   {System.IO.Path.GetFileName(imageFiles[index])}";
     }
 
     internal void LoadImage(string path, bool referenceImage)
     {
+        imageFiles = [];
+        PreviousImage.IsEnabled = NextImage.IsEnabled = false;
+        FrameLabel.Text = System.IO.Path.GetFileName(path);
+        DisplayImage(path, referenceImage);
+    }
+
+    private void DisplayImage(string path, bool referenceImage)
+    {
+        frameId = path;
         image?.Dispose();
         image = null;
         Pixels.Source = null;
+        ImageViewer.SetSampleImage(null);
         teaching = false;
         InvalidateRun();
         try
@@ -59,13 +104,21 @@ public partial class InspectionWindow : System.Windows.Window
             image = Cv2.ImRead(path);
             if (image.Empty()) throw new InvalidDataException("image: unreadable " + path);
             Pixels.Source = image.ToBitmapSource();
+            ImageViewer.SetSampleImage((System.Windows.Media.Imaging.BitmapSource)Pixels.Source);
             Surface.Width = Pixels.Width = image.Width;
             Surface.Height = Pixels.Height = image.Height;
             teaching = referenceImage;
             Draw();
             Report.Text = System.IO.Path.GetFileName(path);
         }
-        catch (Exception ex) { Report.Text = ex.Message; }
+        catch (Exception ex)
+        {
+            image?.Dispose();
+            image = null;
+            Pixels.Source = null;
+            ImageViewer.SetSampleImage(null);
+            Report.Text = ex.Message;
+        }
     }
 
     private void BeginDrag(object sender, MouseButtonEventArgs e)
@@ -128,6 +181,7 @@ public partial class InspectionWindow : System.Windows.Window
 
     private void InvalidateRun()
     {
+        RunRecords.ItemsSource = null;
         pose = null;
         Report.Text = "";
         Draw();
@@ -154,11 +208,15 @@ public partial class InspectionWindow : System.Windows.Window
 
     private void Draw()
     {
-        Marker.Visibility = Measurement.Visibility = Visibility.Collapsed;
+        Marker.Visibility = Measurement.Visibility = EdgePair.Visibility = Visibility.Collapsed;
         var origin = pose ?? (teaching ? new Pose2D(reference.X,reference.Y,0) : null);
         if (template is null || origin is not {} p) return;
-        Place(Marker,new Rect((int)p.X,(int)p.Y,reference.Width,reference.Height));
-        try { Place(Measurement,CaliperInspection.FrameRoi(ReadRoi(),p)); }
+        PoseOverlay.Place(Marker,new(p.X,p.Y),reference.Width,reference.Height,p.AngleDegrees,p.Scale);
+        try
+        {
+            var roi = ReadRoi();
+            PoseOverlay.Place(Measurement,p.ToFrame(new(roi.X,roi.Y)),(int)roi.Width,(int)roi.Height,p.AngleDegrees,p.Scale);
+        }
         catch (Exception ex) when (ex is InvalidDataException or OverflowException) { }
     }
 
@@ -168,10 +226,26 @@ public partial class InspectionWindow : System.Windows.Window
 
     private Recipe BuildRecipe()
     {
+        if (!int.TryParse(FilterHalfSize.Text,out int filterHalfSize))
+            throw new InvalidDataException("measure: enter a filter half size from 0 to 64.");
+        if (!int.TryParse(MinimumContrast.Text,out int contrast))
+            throw new InvalidDataException("measure: enter an integer contrast from 0 to 255.");
+        if (!int.TryParse(AngleLimit.Text,out int angleLimit) || !int.TryParse(AngleStep.Text,out int angleStep))
+            throw new InvalidDataException("locate: enter whole degrees for angle limit and step.");
+        if (!int.TryParse(MinScalePercent.Text,out int minScale) || !int.TryParse(MaxScalePercent.Text,out int maxScale) ||
+            !int.TryParse(ScaleStepPercent.Text,out int scaleStep))
+            throw new InvalidDataException("locate: enter whole percentages for scale limits and step.");
         var recipe = inspection.Create(template ?? throw new InvalidDataException("locate: select a template."),
-            new(reference.X,reference.Y,Number(Threshold,"locate threshold")),
-            new(ReadRoi(),(SearchDirection)Direction.SelectedItem,Number(Low,"measure low"),Number(High,"measure high")),
-            new(Number(Minimum,"judge minimum"),Number(Maximum,"judge maximum")));
+            new(reference.X,reference.Y,Number(Threshold,"locate threshold")) { AngleLimit = angleLimit, AngleStep = angleStep,
+                MinScalePercent = minScale, MaxScalePercent = maxScale, ScaleStepPercent = scaleStep },
+            new(ReadRoi(),(SearchDirection)Direction.SelectedItem,Number(Low,"measure low"),Number(High,"measure high"))
+            {
+                PairSelection = (EdgePairSelection)PairSelection.SelectedItem, UseProjection = UseProjection.IsChecked == true, UseSubpixel = UseSubpixel.IsChecked == true, FilterHalfSize = filterHalfSize, Scoring = scoring,
+                ExpectedWidth = Number(ExpectedWidth,"expected pair width"), MinimumContrast = contrast,
+                FirstPolarity = (EdgePolarity)FirstPolarity.SelectedItem, SecondPolarity = (EdgePolarity)SecondPolarity.SelectedItem
+            },
+            new(Number(Minimum,"judge minimum"),Number(Maximum,"judge maximum")),
+            LimitSpace.SelectedIndex == 1 ? CoordinateSpace.Part : CoordinateSpace.Frame);
         recipe.RecipeId = recipeId;
         recipe.Revision = revision;
         return recipe;
@@ -196,10 +270,25 @@ public partial class InspectionWindow : System.Windows.Window
         Preview.Source = mat.ToBitmapSource();
         reference = new(locator.ReferenceX,locator.ReferenceY,mat.Width,mat.Height);
         Threshold.Text = Invariant(locator.Threshold);
+        AngleLimit.Text = Invariant(locator.AngleLimit);
+        AngleStep.Text = Invariant(locator.AngleStep);
+        MinScalePercent.Text = Invariant(locator.MinScalePercent);
+        MaxScalePercent.Text = Invariant(locator.MaxScalePercent);
+        ScaleStepPercent.Text = Invariant(locator.ScaleStepPercent);
         Direction.SelectedItem = scan.Direction;
+        FirstPolarity.SelectedItem = scan.FirstPolarity;
+        SecondPolarity.SelectedItem = scan.SecondPolarity;
+        PairSelection.SelectedItem = scan.PairSelection;
+        scoring = scan.Scoring;
+        UseProjection.IsChecked = scan.UseProjection;
+        UseSubpixel.IsChecked = scan.UseSubpixel;
+        ExpectedWidth.Text = Invariant(scan.ExpectedWidth);
+        MinimumContrast.Text = Invariant(scan.MinimumContrast);
+        FilterHalfSize.Text = Invariant(scan.FilterHalfSize);
         Box.Text = FormattableString.Invariant($"{scan.Roi.X}, {scan.Roi.Y}, {scan.Roi.Width}, {scan.Roi.Height}");
         Low.Text = Invariant(scan.Low);
         High.Text = Invariant(scan.High);
+        LimitSpace.SelectedIndex = recipe.Nodes.Single(n => n.Id == "judge").TypeId == "dbi.tolerance.part" ? 1 : 0;
         Minimum.Text = Invariant(limits.Minimum);
         Maximum.Text = Invariant(limits.Maximum);
         recipeId = recipe.RecipeId;
@@ -239,21 +328,53 @@ public partial class InspectionWindow : System.Windows.Window
     {
         InvalidateRun();
         var recipe = BuildRecipe();
-        using var frame = Frame.CopyOf(image ?? throw new InvalidDataException("image: load a frame."),"studio");
-        Report.Text = "Running…";
-        using var result = await inspection.RunAsync(recipe,frame,lifetime.Token);
+        using var frame = Frame.CopyOf(image ?? throw new InvalidDataException("image: load a frame."),frameId);
+        Report.Text = "Running...";
+        var token = lifetime.Token;
+        using var result = await Task.Run(() => inspection.RunAsync(recipe,frame,token));
+        RunRecords.ItemsSource = result.Nodes.Select(node => new
+        {
+            Tool = node.Key,
+            Status = node.Value.Status,
+            Milliseconds = node.Value.Duration?.TotalMilliseconds.ToString("0.00"),
+            Detail = node.Value.Diagnostic ?? string.Join(", ", node.Value.Outputs.Select(output =>
+                $"{output.Key} = {FormatOutput(output.Value)}"))
+        }).ToArray();
         if (result.Nodes["locate"].Outputs.TryGetValue("pose",out var found)) pose = (Pose2D)found!;
         Draw();
-        var position = pose is {} p ? $"Locator ({p.X}, {p.Y}) px. " : "";
+        var position = pose is {} p ? $"Locator ({p.X}, {p.Y}) px, {p.AngleDegrees:G4} deg, scale {p.Scale:P0}. " : "";
         if (result.Status != GraphRunStatus.Completed)
         {
             var error = result.Nodes.FirstOrDefault(n => n.Value.Status is NodeRunStatus.Faulted or NodeRunStatus.Cancelled);
-            Report.Text = $"{position}{result.Status} · Undetermined · {error.Key} {error.Value?.Diagnostic}";
+            Report.Text = $"{position}{result.Status} | Undetermined | {error.Key} {error.Value?.Diagnostic}";
             return;
         }
-        var distance = (Distance)result.Nodes["measure"].Outputs["distance"]!;
+        var outputs = result.Nodes["measure"].Outputs;
+        static OpenCvSharp.Point2d PointValue(object? value) => value switch
+        {
+            OpenCvSharp.Point p => new(p.X,p.Y),
+            OpenCvSharp.Point2d p => p,
+            _ => throw new InvalidDataException("Caliper returned an invalid edge point.")
+        };
+        var first = PointValue(outputs["edge0"]);
+        var last = PointValue(outputs["edge1"]);
+        EdgePair.X1 = first.X + 0.5;
+        EdgePair.Y1 = first.Y + 0.5;
+        EdgePair.X2 = last.X + 0.5;
+        EdgePair.Y2 = last.Y + 0.5;
+        EdgePair.Visibility = Visibility.Visible;
+        var distance = (Distance)outputs[LimitSpace.SelectedIndex == 1 ? "partDistance" : "distance"]!;
+        var unit = distance.Space == CoordinateSpace.Part ? "taught px" : "px";
         var verdict = (Verdict)result.Nodes["judge"].Outputs["verdict"]!;
-        Report.Text = $"{position}{result.Status} · {distance.Value} {distance.Unit} · {verdict} · " +
-            $"{(verdict == Verdict.OK ? "inside" : "outside")} [{Minimum.Text}, {Maximum.Text}] px";
+        Report.Text = $"{position}{result.Status} | {distance.Value} {unit} | {verdict} | " +
+            $"{(verdict == Verdict.OK ? "inside" : "outside")} [{Minimum.Text}, {Maximum.Text}] {unit}";
     }
+
+    private static string FormatOutput(object? value) => value switch
+    {
+        Frame frame => $"{frame.Width} x {frame.Height} px",
+        Pose2D point => $"({point.X}, {point.Y}) px, {point.AngleDegrees:G4} deg, {point.Scale:P0}",
+        Distance distance => $"{distance.Value} {distance.Unit}",
+        _ => value?.ToString() ?? ""
+    };
 }

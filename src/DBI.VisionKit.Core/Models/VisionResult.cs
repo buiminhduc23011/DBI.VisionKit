@@ -48,6 +48,7 @@ public class VisionResult
     /// Pattern Match: Match location
     /// </summary>
     public Rect? MatchLocation { get; set; }
+    public Pose2D? MatchPose { get; set; }
 
     /// <summary>
     /// Pattern Match: Match score (0.0 - 1.0)
@@ -58,6 +59,11 @@ public class VisionResult
     /// Blob: List of detected blobs
     /// </summary>
     public List<BlobInfo>? Blobs { get; set; }
+    public Dictionary<Point,(double Area,Point2d Center)>? BlobWeights { get; set; }
+    public Dictionary<Point,double>? BlobWeightedAngles { get; set; }
+    public double? BlobThreshold { get; set; }
+
+    public List<Point[]>? ExcludedBlobContours { get; set; }
 
     /// <summary>
     /// Caliper: Measured distance in pixels
@@ -68,6 +74,8 @@ public class VisionResult
     /// Caliper: Edge points detected
     /// </summary>
     public List<Point>? EdgePoints { get; set; }
+    public Point2d[]? SubpixelEdgePoints { get; set; }
+    public CaliperProfile? CaliperProfile { get; set; }
 
     #endregion
 
