@@ -7,6 +7,11 @@ using CommunityToolkit.Mvvm.Input;
 using DBI.VisionKit.Core;
 using DBI.VisionKit.Core.Interfaces;
 using Microsoft.Win32;
+using DBI.VisionKit.Tools.Pattern;
+using DBI.VisionKit.Tools.Caliper;
+using DBI.VisionKit.Tools.Blob;
+using DBI.VisionKit.Tools.Barcode;
+using DBI.VisionKit.Tools.Ocr;
 using OpenCvSharp;
 using OpenCvSharp.WpfExtensions;
 
@@ -19,6 +24,8 @@ public partial class MainViewModel : ObservableObject
 {
     private readonly IEnumerable<IVisionTool> _tools;
     private Mat? _sourceMat;
+    private readonly SemaphoreSlim _executionGate = new(1);
+    private long _revision;
     private CancellationTokenSource? _debounceTokenSource;
 
     #region Observable Properties (Source Generator)
@@ -33,13 +40,34 @@ public partial class MainViewModel : ObservableObject
     private BitmapSource? _processedImage;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsPatternSelected), nameof(IsCaliperSelected), nameof(IsBlobSelected), nameof(IsOcrSelected), nameof(UsesThreshold))]
     private IVisionTool? _selectedTool;
+
+    public bool IsCaliperSelected => SelectedTool is CaliperTool;
+    public bool IsBlobSelected => SelectedTool is BlobTool;
+    public bool IsOcrSelected => SelectedTool is OcrTool;
+    public bool UsesThreshold => IsBlobSelected || IsOcrSelected || SelectedTool is BarcodeTool;
+    public SearchDirection[] SearchDirections { get; } = Enum.GetValues<SearchDirection>();
+    public bool IsPatternSelected => SelectedTool is PatternMatchTool;
 
     [ObservableProperty]
     private VisionParameters _parameters;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ResultText))]
     private VisionResult? _lastResult;
+
+    public string ResultText => LastResult switch
+    {
+        null => "(No result)",
+        { Success: false } result => result.ErrorMessage ?? "Failed",
+        { Text: { } text } result => $"{text}  ({result.MatchScore:P1})",
+        { BarcodeValue: { } value } result => $"{result.BarcodeFormat}  {value}",
+        { Blobs: { } blobs } => $"Blobs: {blobs.Count}",
+        { MatchLocation: { } box } result => $"Match: {result.MatchScore:P1} at ({box.X}, {box.Y}) in search region",
+        { EdgePoints: { Count: >= 2 } } result => $"Distance: {result.MeasuredDistance:F2} px",
+        _ => "Completed"
+    };
 
     [ObservableProperty]
     private bool _isProcessing;
@@ -103,6 +131,9 @@ public partial class MainViewModel : ObservableObject
         // Subscribe to parameter changes for real-time updates
         _parameters.PropertyChanged += (s, e) =>
         {
+            if (e.PropertyName == nameof(Parameters.PresetName)) return;
+            ClearResult();
+            if (!IsRealTimeEnabled && _sourceMat != null) StatusText = "Parameters changed - click Execute to run";
             if (IsRealTimeEnabled && _sourceMat != null)
             {
                 _ = DebouncedExecuteAsync();
@@ -121,39 +152,42 @@ public partial class MainViewModel : ObservableObject
             Title = "Select Image"
         };
 
-        if (dialog.ShowDialog() == true)
+        if (dialog.ShowDialog() == true) await LoadImageFileAsync(dialog.FileName);
+    }
+
+    internal async Task LoadImageFileAsync(string path)
+    {
+        try
         {
-            try
+            StatusText = "Loading image...";
+
+            using var loaded = Cv2.ImRead(path);
+
+            if (loaded.Empty())
             {
-                StatusText = "Loading image...";
-
-                // Dispose previous image
-                _sourceMat?.Dispose();
-
-                // Load with OpenCvSharp
-                _sourceMat = Cv2.ImRead(dialog.FileName);
-
-                if (_sourceMat.Empty())
-                {
-                    StatusText = "Failed to load image";
-                    return;
-                }
-
-                // Convert to WPF BitmapSource
-                OriginalImage = _sourceMat.ToBitmapSource();
-
-                StatusText = $"Loaded: {Path.GetFileName(dialog.FileName)} ({_sourceMat.Width}x{_sourceMat.Height})";
-
-                // Auto-execute if real-time is enabled
-                if (IsRealTimeEnabled && SelectedTool != null)
-                {
-                    await ExecuteToolAsync();
-                }
+                StatusText = "Failed to load image";
+                return;
             }
-            catch (Exception ex)
+
+            // Convert to WPF BitmapSource
+            var bitmap = loaded.ToBitmapSource();
+            var replacement = loaded.Clone();
+            _sourceMat?.Dispose();
+            _sourceMat = replacement;
+            ClearResult();
+            OriginalImage = bitmap;
+
+            StatusText = $"Loaded: {Path.GetFileName(path)} ({_sourceMat.Width}x{_sourceMat.Height})";
+
+            // Auto-execute if real-time is enabled
+            if (IsRealTimeEnabled && SelectedTool != null)
             {
-                StatusText = $"Error: {ex.Message}";
+                await ExecuteToolAsync();
             }
+        }
+        catch (Exception ex)
+        {
+            StatusText = $"Error: {ex.Message}";
         }
     }
 
@@ -166,47 +200,74 @@ public partial class MainViewModel : ObservableObject
             return;
         }
 
+        _debounceTokenSource?.Cancel();
+        var revision = ++_revision;
+        var tool = SelectedTool;
+        await _executionGate.WaitAsync();
         try
         {
+            if (revision != _revision) return;
             IsProcessing = true;
-            StatusText = $"Executing {SelectedTool.Name}...";
+            StatusText = $"Executing {tool.Name}...";
+            using var source = _sourceMat.Clone();
+            var settings = Parameters.Clone();
+            var selectedRegion = settings.RoiRegions.FirstOrDefault(region => region.Id == SelectedRoiId);
+            if (settings.UseRoi && selectedRegion != null) settings.SetRoi(selectedRegion.ToRect());
+            var result = await tool.ExecuteAsync(source, settings);
+            using var pixels = result.ProcessedImage;
+            result.ProcessedImage = null;
+            if (revision != _revision) return;
 
-            var result = await SelectedTool.ExecuteAsync(_sourceMat, Parameters);
+            ProcessedImage = result.Success ? pixels?.ToBitmapSource() : null;
             LastResult = result;
             ExecutionTimeMs = result.ExecutionTimeMs;
-
-            if (result.Success)
-            {
-                // Update processed image
-                if (result.ProcessedImage != null)
-                {
-                    ProcessedImage = result.ProcessedImage.ToBitmapSource();
-                }
-
-                // Update overlays
-                UpdateOverlays(result);
-
-                StatusText = $"{SelectedTool.Name} completed in {result.ExecutionTimeMs:F1}ms";
-            }
-            else
-            {
-                StatusText = $"Failed: {result.ErrorMessage}";
-            }
+            UpdateOverlays(result);
+            StatusText = result.Success
+                ? $"{tool.Name} completed in {result.ExecutionTimeMs:F1}ms"
+                : $"Failed: {ResultText}";
         }
         catch (Exception ex)
         {
-            StatusText = $"Error: {ex.Message}";
+            if (revision == _revision)
+            {
+                ClearResult();
+                StatusText = $"Error: {ex.Message}";
+            }
         }
         finally
         {
             IsProcessing = false;
+            _executionGate.Release();
         }
+    }
+
+    private void ClearResult()
+    {
+        _revision++;
+        _debounceTokenSource?.Cancel();
+        LastResult = null;
+        ProcessedImage = null;
+        ExecutionTimeMs = 0;
+        OverlayShapes.Clear();
+    }
+
+    [RelayCommand]
+    private void SelectTemplate()
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Select pattern template",
+            Filter = "Image files|*.png;*.jpg;*.jpeg;*.bmp|All files|*.*"
+        };
+        if (dialog.ShowDialog() == true) Parameters.TemplatePath = dialog.FileName;
     }
 
     [RelayCommand]
     private void ResetParameters()
     {
         Parameters.Reset();
+        SelectedRoiId = -1;
+        IsRoiEnabled = Parameters.UseRoi;
         StatusText = "Parameters reset to defaults";
     }
 
@@ -253,7 +314,9 @@ public partial class MainViewModel : ObservableObject
                 var loaded = JsonSerializer.Deserialize<VisionParameters>(json);
                 if (loaded != null)
                 {
+                    SelectedRoiId = -1;
                     CopyParameters(loaded);
+                    IsRoiEnabled = Parameters.UseRoi;
                     StatusText = $"Preset loaded: {Parameters.PresetName}";
 
                     if (IsRealTimeEnabled && _sourceMat != null)
@@ -294,7 +357,9 @@ public partial class MainViewModel : ObservableObject
         var roi = Parameters.RoiRegions.FirstOrDefault(r => r.Id == roiId);
         if (roi != null)
         {
-            StatusText = $"Selected {roi.Name}: {roi.Width}x{roi.Height}";
+            ClearResult();
+            StatusText = $"Search region: {roi.Name} ({roi.Width}x{roi.Height})";
+            if (IsRealTimeEnabled && _sourceMat != null) _ = ExecuteToolAsync();
         }
     }
 
@@ -400,6 +465,7 @@ public partial class MainViewModel : ObservableObject
                 (int)RoiRect.Width,
                 (int)RoiRect.Height);
             
+            SelectedRoiId = newRoi.Id;
             IsRoiEnabled = true;
             
             StatusText = $"Added {newRoi.Name}: {newRoi.Width}x{newRoi.Height} (Total: {Parameters.RoiRegions.Count} ROIs)";
@@ -429,6 +495,7 @@ public partial class MainViewModel : ObservableObject
 
     partial void OnSelectedToolChanged(IVisionTool? value)
     {
+        ClearResult();
         if (value != null && _sourceMat != null && IsRealTimeEnabled)
         {
             _ = ExecuteToolAsync();
@@ -437,7 +504,9 @@ public partial class MainViewModel : ObservableObject
 
     partial void OnIsRealTimeEnabledChanged(bool value)
     {
+        _debounceTokenSource?.Cancel();
         StatusText = value ? "Real-time mode enabled" : "Manual mode - click Execute to run";
+        if (value && _sourceMat != null) _ = ExecuteToolAsync();
     }
 
     #endregion
@@ -448,17 +517,22 @@ public partial class MainViewModel : ObservableObject
     {
         // Cancel previous pending execution
         _debounceTokenSource?.Cancel();
-        _debounceTokenSource = new CancellationTokenSource();
+        using var delay = new CancellationTokenSource();
+        _debounceTokenSource = delay;
 
         try
         {
             // Wait for 150ms debounce
-            await Task.Delay(150, _debounceTokenSource.Token);
+            await Task.Delay(150, delay.Token);
             await ExecuteToolAsync();
         }
         catch (TaskCanceledException)
         {
             // Expected when new changes come in
+        }
+        finally
+        {
+            if (_debounceTokenSource == delay) _debounceTokenSource = null;
         }
     }
 
@@ -521,6 +595,7 @@ public partial class MainViewModel : ObservableObject
         Parameters.MaxArea = source.MaxArea;
         Parameters.Language = source.Language;
         Parameters.TessdataPath = source.TessdataPath;
+        Parameters.TemplatePath = source.TemplatePath;
         Parameters.MatchThreshold = source.MatchThreshold;
         Parameters.MatchMethod = source.MatchMethod;
         Parameters.CannyLowThreshold = source.CannyLowThreshold;

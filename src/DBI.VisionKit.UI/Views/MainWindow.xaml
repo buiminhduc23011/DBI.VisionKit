@@ -38,6 +38,7 @@
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 
                 <TextBlock Grid.Column="0" Text="VISION TOOL:" 
@@ -54,11 +55,20 @@
                           FontSize="14"
                           VerticalAlignment="Center"/>
                 
-                <TextBlock Grid.Column="2" 
+                <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center"
+                            Visibility="{Binding IsPatternSelected, Converter={StaticResource BoolToVisConverter}}">
+                    <TextBlock Text="{Binding Parameters.TemplatePath, TargetNullValue='Select a template'}"
+                               MaxWidth="240" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="8"/>
+                    <Button Content="Load template" Command="{Binding SelectTemplateCommand}" Padding="12,4"/>
+                </StackPanel>
+                <DockPanel Grid.Column="2" VerticalAlignment="Center">
+                <Button Margin="12,0" Content="Inspection recipe…" Click="OpenInspection"/>
+                <TextBlock
                            Text="{Binding SelectedTool.Description}" 
                            VerticalAlignment="Center" 
                            Foreground="#AAAAAA"
                            FontSize="13" FontStyle="Italic" Margin="25,0,0,0"/>
+                </DockPanel>
             </Grid>
         </Border>
 
@@ -149,25 +159,10 @@
                 <TextBlock Grid.Column="0" Text="RESULT:" VerticalAlignment="Center" 
                            FontWeight="Bold" FontSize="14" Foreground="White" Margin="0,0,15,0"/>
                 
-                <!-- Barcode/OCR Text Result -->
-                <Border Grid.Column="1" Background="#1A1A1A" CornerRadius="4" Padding="12,8" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding LastResult.BarcodeValue, TargetNullValue='(No result)', FallbackValue='(No result)'}" 
-                               FontSize="16" FontWeight="SemiBold" Foreground="#4CAF50"
-                               TextWrapping="Wrap" MaxWidth="600"/>
+                <Border Grid.Column="1" Grid.ColumnSpan="3" Background="#1A1A1A" CornerRadius="4" Padding="12,8" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding ResultText}" ToolTip="{Binding ResultText}" TextTrimming="CharacterEllipsis"
+                               FontSize="16" FontWeight="SemiBold" Foreground="White"/>
                 </Border>
-                
-                <!-- Blob Count / Match Score -->
-                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="20,0,0,0">
-                    <TextBlock Text="Blobs: " Foreground="#AAAAAA" FontSize="13"/>
-                    <TextBlock Text="{Binding LastResult.Blobs.Count, FallbackValue=0}" 
-                               Foreground="#0078D4" FontWeight="Bold" FontSize="14"/>
-                </StackPanel>
-                
-                <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center" Margin="20,0,0,0">
-                    <TextBlock Text="Match: " Foreground="#AAAAAA" FontSize="13"/>
-                    <TextBlock Text="{Binding LastResult.MatchScore, StringFormat=P1, FallbackValue=0%}" 
-                               Foreground="#0078D4" FontWeight="Bold" FontSize="14"/>
-                </StackPanel>
             </Grid>
         </Border>
 
@@ -219,7 +214,8 @@
                     </Grid.ColumnDefinitions>
 
                     <!-- Parameters in single row -->
-                    <StackPanel Grid.Column="0" Margin="0,0,15,0" VerticalAlignment="Center">
+                    <StackPanel Grid.Column="0" Margin="0,0,15,0" VerticalAlignment="Center"
+                                Visibility="{Binding UsesThreshold, Converter={StaticResource BoolToVisConverter}}">
                         <DockPanel>
                             <TextBlock Text="Threshold" Foreground="White" FontSize="12"/>
                             <TextBlock Text="{Binding Parameters.ThresholdValue}" HorizontalAlignment="Right" 
@@ -228,7 +224,8 @@
                         <Slider Minimum="0" Maximum="255" Value="{Binding Parameters.ThresholdValue}" Margin="0,6,0,0"/>
                     </StackPanel>
 
-                    <StackPanel Grid.Column="1" Margin="0,0,15,0" VerticalAlignment="Center">
+                    <StackPanel Grid.Column="1" Margin="0,0,15,0" VerticalAlignment="Center"
+                                Visibility="{Binding UsesThreshold, Converter={StaticResource BoolToVisConverter}}">
                         <DockPanel>
                             <TextBlock Text="Blur Kernel" Foreground="White" FontSize="12"/>
                             <TextBlock Text="{Binding Parameters.BlurKernelSize}" HorizontalAlignment="Right" 
@@ -237,7 +234,8 @@
                         <Slider Minimum="1" Maximum="21" Value="{Binding Parameters.BlurKernelSize}" Margin="0,6,0,0" TickFrequency="2" IsSnapToTickEnabled="True"/>
                     </StackPanel>
 
-                    <StackPanel Grid.Column="2" Margin="0,0,15,0" VerticalAlignment="Center">
+                    <StackPanel Grid.Column="2" Margin="0,0,15,0" VerticalAlignment="Center"
+                                Visibility="{Binding IsBlobSelected, Converter={StaticResource BoolToVisConverter}}">
                         <DockPanel>
                             <TextBlock Text="Min Area" Foreground="White" FontSize="12"/>
                             <TextBlock Text="{Binding Parameters.MinArea, StringFormat=N0}" HorizontalAlignment="Right" 
@@ -246,13 +244,30 @@
                         <Slider Minimum="0" Maximum="10000" Value="{Binding Parameters.MinArea}" Margin="0,6,0,0"/>
                     </StackPanel>
 
-                    <StackPanel Grid.Column="3" Margin="0,0,15,0" VerticalAlignment="Center">
+                    <StackPanel Grid.Column="3" Margin="0,0,15,0" VerticalAlignment="Center"
+                                Visibility="{Binding IsBlobSelected, Converter={StaticResource BoolToVisConverter}}">
                         <DockPanel>
                             <TextBlock Text="Max Area" Foreground="White" FontSize="12"/>
                             <TextBlock Text="{Binding Parameters.MaxArea, StringFormat=N0}" HorizontalAlignment="Right" 
                                        Foreground="#0078D4" FontWeight="Bold" FontSize="14"/>
                         </DockPanel>
                         <Slider Minimum="100" Maximum="500000" Value="{Binding Parameters.MaxArea}" Margin="0,6,0,0"/>
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,15,0"
+                                Visibility="{Binding IsPatternSelected, Converter={StaticResource BoolToVisConverter}}">
+                        <TextBlock Foreground="White" Text="{Binding Parameters.MatchThreshold, StringFormat='Minimum match {0:P0}'}"/>
+                        <Slider Minimum="0" Maximum="1" Value="{Binding Parameters.MatchThreshold}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,15,0"
+                                Visibility="{Binding IsCaliperSelected, Converter={StaticResource BoolToVisConverter}}">
+                        <TextBlock Foreground="White" Text="Scan direction"/>
+                        <ComboBox ItemsSource="{Binding SearchDirections}" SelectedItem="{Binding Parameters.SearchDirection}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="0,0,15,0"
+                                Visibility="{Binding IsOcrSelected, Converter={StaticResource BoolToVisConverter}}">
+                        <TextBlock Foreground="White" Text="OCR language"/>
+                        <TextBox Text="{Binding Parameters.Language, UpdateSourceTrigger=LostFocus}"/>
                     </StackPanel>
 
                     <!-- Execute Button -->

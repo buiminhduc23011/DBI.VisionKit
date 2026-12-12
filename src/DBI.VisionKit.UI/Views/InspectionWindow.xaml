@@ -1,0 +1,44 @@
+<Window x:Class="DBI.VisionKit.UI.Views.InspectionWindow"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="Caliper inspection recipe" Width="1010" Height="680" WindowStartupLocation="CenterOwner">
+ <DockPanel Margin="14" x:Name="Editor">
+  <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+   <Button Content="Reference image…" Click="ReferenceClick"/>
+   <Button Content="Test image…" Click="ImageClick"/>
+   <Button Content="Open recipe…" Click="OpenClick"/>
+   <Button Content="Save recipe…" Click="SaveClick"/>
+   <Button x:Name="RunButton" Content="Run inspection" Click="RunClick"/>
+  </WrapPanel>
+  <TextBlock x:Name="Report" DockPanel.Dock="Bottom" TextWrapping="Wrap" FontSize="17" Margin="0,10"/>
+  <ScrollViewer DockPanel.Dock="Right" Width="238" VerticalScrollBarVisibility="Auto">
+   <StackPanel Margin="12,0,0,0">
+    <TextBlock Text="Draw on reference image"/>
+    <RadioButton x:Name="PickTemplate" Content="Locator template" IsChecked="True"/>
+    <RadioButton Content="Measurement ROI"/>
+    <Image x:Name="Preview" Height="60" Stretch="Uniform" Margin="0,6"/>
+    <TextBlock Text="Match threshold (0–1)"/>
+    <TextBox x:Name="Threshold" Text="0.9" TextChanged="Changed"/>
+    <TextBlock Text="Part ROI · x, y, width, height (px)" Margin="0,8,0,0"/>
+    <TextBox x:Name="Box" TextChanged="Changed"/>
+    <TextBlock Text="Scan direction"/>
+    <ComboBox x:Name="Direction" SelectionChanged="Changed"/>
+    <TextBlock Text="Canny low / high"/>
+    <UniformGrid Columns="2"><TextBox x:Name="Low" Text="50" TextChanged="Changed"/><TextBox x:Name="High" Text="150" TextChanged="Changed"/></UniformGrid>
+    <TextBlock Text="Inclusive limits · min / max (px)"/>
+    <UniformGrid Columns="2"><TextBox x:Name="Minimum" Text="18" TextChanged="Changed"/><TextBox x:Name="Maximum" Text="22" TextChanged="Changed"/></UniformGrid>
+   </StackPanel>
+  </ScrollViewer>
+  <Border Background="#181818" ClipToBounds="True">
+   <Viewbox Stretch="Uniform">
+    <Canvas x:Name="Surface" Width="1" Height="1" Background="Transparent"
+     MouseLeftButtonDown="BeginDrag" MouseMove="MoveDrag" MouseLeftButtonUp="EndDrag">
+     <Image x:Name="Pixels" Stretch="Fill"/>
+     <Rectangle x:Name="Marker" Stroke="Gold" Visibility="Collapsed"/>
+     <Rectangle x:Name="Measurement" Stroke="Lime" Visibility="Collapsed"/>
+     <Rectangle x:Name="Selection" Stroke="DeepSkyBlue" Visibility="Collapsed"/>
+    </Canvas>
+   </Viewbox>
+  </Border>
+ </DockPanel>
+</Window>

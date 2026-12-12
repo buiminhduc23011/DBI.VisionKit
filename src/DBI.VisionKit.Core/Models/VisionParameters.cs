@@ -71,6 +71,9 @@ public partial class VisionParameters : ObservableObject
 
     #region Pattern Match Parameters
 
+    [ObservableProperty]
+    private string? _templatePath;
+
     /// <summary>
     /// Minimum confidence threshold for pattern matching (0.0 - 1.0)
     /// </summary>
@@ -278,6 +281,7 @@ public partial class VisionParameters : ObservableObject
             MaxArea = MaxArea,
             Language = Language,
             TessdataPath = TessdataPath,
+            TemplatePath = TemplatePath,
             MatchThreshold = MatchThreshold,
             MatchMethod = MatchMethod,
             CannyLowThreshold = CannyLowThreshold,
@@ -312,6 +316,7 @@ public partial class VisionParameters : ObservableObject
         MaxArea = 100000;
         Language = "eng";
         TessdataPath = "./tessdata";
+        TemplatePath = null;
         MatchThreshold = 0.8;
         MatchMethod = TemplateMatchModes.CCoeffNormed;
         CannyLowThreshold = 50;

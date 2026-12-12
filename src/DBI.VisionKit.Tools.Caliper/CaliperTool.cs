@@ -10,6 +10,8 @@ namespace DBI.VisionKit.Tools.Caliper;
 public class CaliperTool : VisionToolBase
 {
     private Rect _searchRegion;
+    /// <summary>Measure between distinct edge crossings of the ROI center scan line.</summary>
+    public bool CenterLineOnly { get; init; }
 
     public override string Name => "Caliper";
     public override string Description => "Measure distance between edges along a search direction";
@@ -60,7 +62,9 @@ public class CaliperTool : VisionToolBase
                 parameters.CannyHighThreshold);
 
             // Find edge points along search direction
-            var edgePoints = FindEdgePoints(edges, parameters.SearchDirection);
+            var edgePoints = CenterLineOnly
+                ? ScanCenterLine(edges, parameters.SearchDirection)
+                : FindEdgePoints(edges, parameters.SearchDirection);
 
             if (edgePoints.Count < 2)
             {
@@ -84,6 +88,24 @@ public class CaliperTool : VisionToolBase
         {
             return VisionResult.Fail($"Caliper measurement failed: {ex.Message}");
         }
+    }
+
+    private static List<Point> ScanCenterLine(Mat edges, SearchDirection direction)
+    {
+        bool horizontal = direction is SearchDirection.LeftToRight or SearchDirection.RightToLeft;
+        bool reverse = direction is SearchDirection.RightToLeft or SearchDirection.BottomToTop;
+        int length = horizontal ? edges.Width : edges.Height;
+        var points = new List<Point>();
+        bool onEdge = false;
+        for (int index = 0; index < length; index++)
+        {
+            int along = reverse ? length - 1 - index : index;
+            var point = horizontal ? new Point(along, edges.Height / 2) : new Point(edges.Width / 2, along);
+            bool detected = edges.At<byte>(point.Y, point.X) != 0;
+            if (detected && !onEdge) points.Add(point);
+            onEdge = detected;
+        }
+        return points;
     }
 
     private List<Point> FindEdgePoints(Mat edges, SearchDirection direction)

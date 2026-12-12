@@ -24,15 +24,19 @@ public sealed class Frame : IDisposable
     }
     public FrameCrop Crop(Rect requested, bool requireComplete = false)
     {
-        if (requested.Width <= 0 || requested.Height <= 0) throw new InvalidRegionException("InvalidRegion");
-        var x = Math.Max(0L, requested.X); var y = Math.Max(0L, requested.Y);
-        var right = Math.Min((long)Width, (long)requested.X + requested.Width);
-        var bottom = Math.Min((long)Height, (long)requested.Y + requested.Height);
-        if (right <= x || bottom <= y) throw new InvalidRegionException("InvalidRegion");
-        if (requireComplete && (x != requested.X || y != requested.Y || right != (long)requested.X + requested.Width || bottom != (long)requested.Y + requested.Height)) throw new InvalidRegionException("IncompleteRegion");
-        var bounds = new Rect((int)x,(int)y,(int)(right-x),(int)(bottom-y));
+        var bounds = ClipBounds(requested, _pixels.Size(), requireComplete);
         using var view = new Mat(_pixels,bounds);
         return new FrameCrop(view.Clone(),bounds);
+    }
+    internal static Rect ClipBounds(Rect requested, Size size, bool requireComplete = false)
+    {
+        if (requested.Width <= 0 || requested.Height <= 0) throw new InvalidRegionException("InvalidRegion");
+        var x = Math.Max(0L, requested.X); var y = Math.Max(0L, requested.Y);
+        var right = Math.Min((long)size.Width, (long)requested.X + requested.Width);
+        var bottom = Math.Min((long)size.Height, (long)requested.Y + requested.Height);
+        if (right <= x || bottom <= y) throw new InvalidRegionException("InvalidRegion");
+        if (requireComplete && (x != requested.X || y != requested.Y || right != (long)requested.X + requested.Width || bottom != (long)requested.Y + requested.Height)) throw new InvalidRegionException("IncompleteRegion");
+        return new Rect((int)x,(int)y,(int)(right-x),(int)(bottom-y));
     }
     public void Dispose() => _pixels.Dispose();
 }

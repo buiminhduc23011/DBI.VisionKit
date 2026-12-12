@@ -1,0 +1,79 @@
+{
+  "SchemaVersion": 1,
+  "RecipeId": "shifted-caliper-example",
+  "Revision": 1,
+  "Nodes": [
+    {
+      "Id": "image",
+      "TypeId": "dbi.frame",
+      "Parameters": null
+    },
+    {
+      "Id": "locate",
+      "TypeId": "dbi.locate",
+      "Parameters": {
+        "ReferenceX": 12,
+        "ReferenceY": 14,
+        "Threshold": 0.9
+      }
+    },
+    {
+      "Id": "measure",
+      "TypeId": "dbi.caliper.center",
+      "Parameters": {
+        "Roi": {
+          "Id": "scan",
+          "Kind": 0,
+          "X": 24,
+          "Y": 14,
+          "Width": 46,
+          "Height": 10,
+          "AngleDegrees": 0,
+          "Vertices": [],
+          "Role": 0,
+          "Space": 1
+        },
+        "Direction": 1,
+        "Low": 42,
+        "High": 137
+      }
+    },
+    {
+      "Id": "judge",
+      "TypeId": "dbi.tolerance.px",
+      "Parameters": {
+        "Minimum": 18,
+        "Maximum": 22
+      }
+    }
+  ],
+  "Links": [
+    {
+      "FromNode": "image",
+      "FromPort": "frame",
+      "ToNode": "locate",
+      "ToPort": "frame"
+    },
+    {
+      "FromNode": "image",
+      "FromPort": "frame",
+      "ToNode": "measure",
+      "ToPort": "frame"
+    },
+    {
+      "FromNode": "locate",
+      "FromPort": "pose",
+      "ToNode": "measure",
+      "ToPort": "pose"
+    },
+    {
+      "FromNode": "measure",
+      "FromPort": "distance",
+      "ToNode": "judge",
+      "ToPort": "distance"
+    }
+  ],
+  "Assets": {
+    "locate/template.png": "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAAAAAA6mKC9AAAAb0lEQVR4nD1PiQ0AIQirxhEYoftP1CEY4dKipyZE6McqgcgR5dLlW9099QAUIaNcsRqmKP2wAzftklY9bJjAVv7XieSZsRvRxQbBF8TD6zK+VkJMYjReRiAqmOTR+Nd5u/gNs2q/CMEDclI7ZHdrfX5FRg8Ei49rAAAAAElFTkSuQmCC"
+  }
+}

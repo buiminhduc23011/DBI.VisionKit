@@ -13,6 +13,9 @@ namespace DBI.VisionKit.UI.Views;
 /// </summary>
 public partial class MainWindow
 {
+    private void OpenInspection(object sender, RoutedEventArgs e) =>
+        new InspectionWindow { Owner = this }.ShowDialog();
+
     private MainViewModel? _viewModel;
     private Dictionary<Rectangle, int> _roiRectToId = new();
 
@@ -22,6 +25,12 @@ public partial class MainWindow
         _viewModel = App.ServiceProvider.GetRequiredService<MainViewModel>();
         DataContext = _viewModel;
         
+        SourceImageContainer.SizeChanged += (_, _) => DrawAllRoiRectangles();
+        _viewModel.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(MainViewModel.OriginalImage)) DrawAllRoiRectangles();
+        };
+
         // Subscribe to RoiRegions changes to update display
         _viewModel.Parameters.PropertyChanged += (s, e) =>
         {

@@ -50,6 +50,7 @@ public class OcrTool : VisionToolBase, IDisposable
             result.ProcessedImage = processed.Clone();
             result.Success = !string.IsNullOrEmpty(text);
 
+            if (!result.Success) result.ErrorMessage = "No text found";
             return result;
         }
         catch (Exception ex)
@@ -73,8 +74,12 @@ public class OcrTool : VisionToolBase, IDisposable
 
             try
             {
+                var dataPath = parameters.TessdataPath;
+                if (dataPath == "./tessdata" && !Directory.Exists(dataPath))
+                    dataPath = Path.Combine(AppContext.BaseDirectory, "tessdata");
+
                 _engine = new TesseractEngine(
-                    parameters.TessdataPath,
+                    dataPath,
                     parameters.Language,
                     EngineMode.Default);
 

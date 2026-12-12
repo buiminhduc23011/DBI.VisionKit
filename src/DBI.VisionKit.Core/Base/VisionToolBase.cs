@@ -69,21 +69,15 @@ public abstract class VisionToolBase : IVisionTool
     /// </summary>
     protected Mat ApplyRoi(Mat source, VisionParameters parameters)
     {
-        if (!parameters.UseRoi)
-            return source.Clone();
+        return ApplyRoi(source, parameters, out _);
+    }
 
-        // Clamp ROI to image bounds
-        var roi = parameters.GetRoiRect();
-        int x = Math.Max(0, Math.Min(roi.X, source.Width - 1));
-        int y = Math.Max(0, Math.Min(roi.Y, source.Height - 1));
-        int width = Math.Min(roi.Width, source.Width - x);
-        int height = Math.Min(roi.Height, source.Height - y);
-
-        if (width <= 0 || height <= 0)
-            return source.Clone();
-
-        var clampedRoi = new Rect(x, y, width, height);
-        return new Mat(source, clampedRoi);
+    protected Mat ApplyRoi(Mat source, VisionParameters parameters, out Rect bounds)
+    {
+        bounds = parameters.UseRoi
+            ? Frame.ClipBounds(parameters.GetRoiRect(), source.Size())
+            : new Rect(0, 0, source.Width, source.Height);
+        return parameters.UseRoi ? new Mat(source, bounds) : source.Clone();
     }
 
     /// <summary>

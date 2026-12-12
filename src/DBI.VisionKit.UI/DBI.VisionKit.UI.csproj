@@ -7,6 +7,7 @@
     <ProjectReference Include="..\DBI.VisionKit.Tools.Barcode\DBI.VisionKit.Tools.Barcode.csproj" />
     <ProjectReference Include="..\DBI.VisionKit.Tools.Pattern\DBI.VisionKit.Tools.Pattern.csproj" />
     <ProjectReference Include="..\DBI.VisionKit.Tools.Caliper\DBI.VisionKit.Tools.Caliper.csproj" />
+    <ProjectReference Include="..\DBI.VisionKit.Runtime\DBI.VisionKit.Runtime.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -7,9 +7,11 @@ namespace DBI.VisionKit.Tools.Pattern;
 /// <summary>
 /// Pattern/Template matching tool using OpenCvSharp
 /// </summary>
-public class PatternMatchTool : VisionToolBase
+public class PatternMatchTool : VisionToolBase, IDisposable
 {
     private Mat? _template;
+
+    public void Dispose() => _template?.Dispose();
 
     public override string Name => "Pattern Match";
     public override string Description => "Find template patterns in images using template matching";
@@ -34,19 +36,28 @@ public class PatternMatchTool : VisionToolBase
 
     protected override VisionResult ExecuteCore(Mat source, VisionParameters parameters)
     {
-        if (_template == null || _template.Empty())
+        using var fileTemplate = string.IsNullOrWhiteSpace(parameters.TemplatePath)
+            ? null : Cv2.ImRead(parameters.TemplatePath);
+        var template = fileTemplate ?? _template;
+        if (template == null || template.Empty())
         {
-            return VisionResult.Fail("Template not set. Call SetTemplate() first.");
+            return VisionResult.Fail("Select a readable template image or call SetTemplate() first.");
         }
 
         try
         {
             // Apply ROI cropping if enabled
-            using var roiImage = ApplyRoi(source, parameters);
+            using var roiImage = ApplyRoi(source, parameters, out var bounds);
             
             // Convert both to grayscale for matching
             using var sourceGray = ToGrayscale(roiImage);
-            using var templateGray = ToGrayscale(_template);
+            using var templateGray = ToGrayscale(template);
+
+            if (parameters.MatchMethod is TemplateMatchModes.CCoeffNormed)
+            {
+                Cv2.MeanStdDev(templateGray, out _, out Scalar deviation);
+                if (deviation.Val0 == 0) return VisionResult.Fail("Template has no grayscale contrast");
+            }
 
             // Validate template size
             if (templateGray.Width > sourceGray.Width || templateGray.Height > sourceGray.Height)
@@ -89,12 +100,13 @@ public class PatternMatchTool : VisionToolBase
 
             // Create result with match location
             var result = VisionResult.Ok();
-            result.MatchLocation = new Rect(matchLoc.X, matchLoc.Y, _template.Width, _template.Height);
+            result.MatchLocation = new Rect(matchLoc.X, matchLoc.Y, template.Width, template.Height);
             result.MatchScore = score;
 
             // Create visualization
             using var visualization = source.Clone();
-            Cv2.Rectangle(visualization, result.MatchLocation.Value, Scalar.Green, 2);
+            var frameMatch = new Rect(bounds.X + matchLoc.X, bounds.Y + matchLoc.Y, template.Width, template.Height);
+            Cv2.Rectangle(visualization, frameMatch, Scalar.Green, 2);
             result.ProcessedImage = visualization.Clone();
 
             return result;
