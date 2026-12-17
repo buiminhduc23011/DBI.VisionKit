@@ -4390,6 +4390,56 @@ public class StudioAcceptance
         finally { editor.Close(); directory.Delete(true); }
     });
 
+    private static void AssertGreenOverlay(MainViewModel vm)
+    {
+        Assert.NotNull(vm.ProcessedImage);
+        Assert.Equal(vm.OriginalImage!.PixelWidth, vm.ProcessedImage.PixelWidth);
+        Assert.Equal(vm.OriginalImage.PixelHeight, vm.ProcessedImage.PixelHeight);
+        var image = new System.Windows.Media.Imaging.FormatConvertedBitmap(vm.ProcessedImage,
+            System.Windows.Media.PixelFormats.Bgr24, null, 0);
+        int stride = image.PixelWidth * 3;
+        var pixels = new byte[stride * image.PixelHeight];
+        image.CopyPixels(pixels, stride, 0);
+        Assert.Contains(Enumerable.Range(0, pixels.Length / 3), i =>
+            pixels[i*3+1] > pixels[i*3]+40 && pixels[i*3+1] > pixels[i*3+2]+40);
+    }
+
+    [Fact]
+    public Task SingleToolVideoReplaysAfterSwitchingTools() => OnDesktop(async () =>
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid()}.avi");
+        try
+        {
+            using var pattern = new PatternMatchTool();
+            using var ocr = new OcrTool();
+            var vm = new MainViewModel([new BlobTool(), pattern, new BarcodeTool(), new CaliperTool(), ocr],
+                new VisionParameters()) { IsRealTimeEnabled = false };
+            using var frame = new Mat(240, 400, MatType.CV_8UC3, Scalar.Black);
+            Cv2.Rectangle(frame, new Rect(80, 50, 120, 100), Scalar.White, -1);
+            using var template = new Mat(frame, new Rect(64, 34, 48, 48));
+            pattern.SetTemplate(template);
+            using (var writer = new VideoWriter(path, FourCC.MJPG, 10, frame.Size()))
+            {
+                writer.Write(frame);
+                writer.Write(frame);
+            }
+            await vm.ImportVideoAsync(path);
+            Assert.Null(vm.LastResult);
+            foreach (var tool in vm.Tools)
+            {
+                vm.SelectedTool = tool;
+                Assert.True(vm.RunVideoCommand.CanExecute(null));
+                await vm.RunVideoCommand.ExecuteAsync(null);
+                Assert.StartsWith("Frame 2/2", vm.VideoProgress);
+                Assert.NotNull(vm.LastResult);
+                if (tool is BlobTool or PatternMatchTool) AssertGreenOverlay(vm);
+            }
+            await vm.LoadImageFileAsync(ImagePath("reference"));
+            Assert.False(vm.RunVideoCommand.CanExecute(null));
+        }
+        finally { File.Delete(path); }
+    });
+
     [Fact]
     public Task FiveStudioCommandsProduceKnownOutputs() => OnDesktop(async () =>
     {
@@ -4405,13 +4455,16 @@ public class StudioAcceptance
         await vm.LoadImageFileAsync(ImagePath("reference"));
         await vm.ExecuteToolCommand.ExecuteAsync(null);
         Assert.NotEmpty(vm.LastResult!.Blobs!);
+        AssertGreenOverlay(vm);
         vm.SelectedTool = pattern;
         await vm.ExecuteToolCommand.ExecuteAsync(null);
         Assert.Equal(new Rect(12,14,16,16),vm.LastResult!.MatchLocation);
+        AssertGreenOverlay(vm);
         vm.SelectedTool = caliper;
         caliper.SetSearchRegion(new Rect(36,28,46,10));
         await vm.ExecuteToolCommand.ExecuteAsync(null);
         Assert.Equal(20,vm.LastResult!.MeasuredDistance);
+        AssertGreenOverlay(vm);
         var directory = Directory.CreateTempSubdirectory();
         try
         {
@@ -4424,6 +4477,7 @@ public class StudioAcceptance
             await vm.ExecuteToolCommand.ExecuteAsync(null);
             Assert.True(vm.LastResult!.Success,vm.LastResult.ErrorMessage);
             Assert.Contains("123",vm.LastResult.Text);
+            AssertGreenOverlay(vm);
             var qr = new MultiFormatWriter().encode("VISION-123",BarcodeFormat.QR_CODE,240,240);
             using var pixels = new Mat(qr.Height,qr.Width,MatType.CV_8UC1);
             for (int y=0;y<qr.Height;y++)
@@ -4433,6 +4487,7 @@ public class StudioAcceptance
             vm.SelectedTool = barcode;
             await vm.ExecuteToolCommand.ExecuteAsync(null);
             Assert.Equal("VISION-123",vm.LastResult!.BarcodeValue);
+            AssertGreenOverlay(vm);
         }
         finally { directory.Delete(true); }
     });

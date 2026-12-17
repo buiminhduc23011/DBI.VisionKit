@@ -50,6 +50,18 @@ public partial class MainWindow
         if (e.Key == Key.Enter) ToolTab.IsSelected = true;
     }
 
+    private async void ImportToolVideo(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Import video for single tool",
+            Filter = "Video files|*.mp4;*.avi;*.mov;*.mkv;*.wmv;*.m4v"
+        };
+        if (_viewModel == null || dialog.ShowDialog(this) != true) return;
+        ToolTab.IsSelected = true;
+        await _viewModel.ImportVideoAsync(dialog.FileName);
+    }
+
     private void OpenToolImage(object sender, RoutedEventArgs e)
     {
         ToolTab.IsSelected = true;
@@ -133,6 +145,7 @@ public partial class MainWindow
     protected override void OnClosed(EventArgs e)
     {
         workspaceRun?.Cancel();
+        _viewModel?.RunVideoCommand.Cancel();
         base.OnClosed(e);
     }
 

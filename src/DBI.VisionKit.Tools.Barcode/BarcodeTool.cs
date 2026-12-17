@@ -35,13 +35,24 @@ public class BarcodeTool : VisionToolBase
                 result.ProcessedImage = processed.Clone();
 
                 // Calculate bounding box from result points
-                if (barcodeResult.ResultPoints != null && barcodeResult.ResultPoints.Length >= 2)
+                var points = barcodeResult.ResultPoints?.Where(p => p != null).ToArray();
+                if (points is { Length: >= 2 })
                 {
-                    var points = barcodeResult.ResultPoints;
                     int minX = (int)points.Min(p => p.X);
                     int minY = (int)points.Min(p => p.Y);
                     int maxX = (int)points.Max(p => p.X);
                     int maxY = (int)points.Max(p => p.Y);
+                    // QR points are finder centres, not the outside edges of the code.
+                    if (points is [ZXing.QrCode.Internal.FinderPattern first, var origin, var last, ..])
+                    {
+                        var fourthX = first.X + last.X - origin.X;
+                        var fourthY = first.Y + last.Y - origin.Y;
+                        int margin = (int)Math.Ceiling(3.5 * first.EstimatedModuleSize);
+                        minX = Math.Max(0, Math.Min(minX, (int)fourthX) - margin);
+                        minY = Math.Max(0, Math.Min(minY, (int)fourthY) - margin);
+                        maxX = Math.Min(bounds.Width, Math.Max(maxX, (int)fourthX) + margin);
+                        maxY = Math.Min(bounds.Height, Math.Max(maxY, (int)fourthY) + margin);
+                    }
                     result.MatchLocation = new Rect(minX + bounds.X, minY + bounds.Y, maxX - minX, maxY - minY);
                 }
 

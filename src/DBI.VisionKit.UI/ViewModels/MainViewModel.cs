@@ -172,6 +172,7 @@ public partial class MainViewModel : ObservableObject
                 return;
             }
 
+            ResetVideo();
             // Convert to WPF BitmapSource
             var bitmap = loaded.ToBitmapSource();
             var replacement = loaded.Clone();
@@ -195,7 +196,9 @@ public partial class MainViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task ExecuteToolAsync()
+    private Task ExecuteToolAsync() => RunVideoCommand.IsRunning ? Task.CompletedTask : ExecuteFrameAsync();
+
+    private async Task ExecuteFrameAsync()
     {
         if (_sourceMat == null || SelectedTool == null)
         {
@@ -221,10 +224,12 @@ public partial class MainViewModel : ObservableObject
             result.ProcessedImage = null;
             if (revision != _revision) return;
 
-            ProcessedImage = result.Success ? pixels?.ToBitmapSource() : null;
+            UpdateOverlays(result, settings);
+            ProcessedImage = !result.Success ? null
+                : tool is BlobTool or BarcodeTool or CaliperTool ? RenderOverlay(source)
+                : pixels?.ToBitmapSource();
             LastResult = result;
             ExecutionTimeMs = result.ExecutionTimeMs;
-            UpdateOverlays(result);
             StatusText = result.Success
                 ? $"{tool.Name} completed in {result.ExecutionTimeMs:F1}ms"
                 : $"Failed: {ResultText}";
@@ -498,6 +503,7 @@ public partial class MainViewModel : ObservableObject
 
     partial void OnSelectedToolChanged(IVisionTool? value)
     {
+        CancelVideo();
         ClearResult();
         if (value != null && _sourceMat != null && IsRealTimeEnabled)
         {
@@ -539,10 +545,39 @@ public partial class MainViewModel : ObservableObject
         }
     }
 
-    private void UpdateOverlays(VisionResult result)
+    private BitmapSource RenderOverlay(Mat source)
+    {
+        // The execution frame is a private copy. Keep the original and SDK masks intact.
+        var green = new Scalar(85, 195, 0, 255);
+        int thickness = Math.Clamp(Math.Min(source.Width, source.Height) / 240, 1, 5);
+        foreach (var shape in OverlayShapes)
+        {
+            if (shape.Type == ShapeType.Rectangle)
+            {
+                var box = shape.Bounds;
+                Cv2.Rectangle(source, new Rect((int)box.X, (int)box.Y, (int)box.Width, (int)box.Height),
+                    green, thickness, LineTypes.AntiAlias);
+            }
+            else if (shape.Type == ShapeType.Line)
+            {
+                var a = new Point(shape.StartPoint.X, shape.StartPoint.Y);
+                var b = new Point(shape.EndPoint.X, shape.EndPoint.Y);
+                Cv2.Line(source, a, b, Scalar.Yellow, thickness, LineTypes.AntiAlias);
+                foreach (var point in new[] { a, b })
+                    Cv2.Circle(source, point, 3 * thickness, green, thickness, LineTypes.AntiAlias);
+            }
+        }
+        return source.ToBitmapSource();
+    }
+
+    private void UpdateOverlays(VisionResult result, VisionParameters settings)
     {
         OverlayShapes.Clear();
 
+        if (!result.Success) return;
+        // Blob and pattern locations are crop-relative. Barcode and caliper use frame coordinates.
+        var roi = settings.UseRoi ? settings.GetRoiRect() : default;
+        int x = Math.Max(0, roi.X), y = Math.Max(0, roi.Y);
         // Add blob overlays
         if (result.Blobs != null)
         {
@@ -552,8 +587,8 @@ public partial class MainViewModel : ObservableObject
                 {
                     Type = ShapeType.Rectangle,
                     Bounds = new System.Windows.Rect(
-                        blob.BoundingBox.X,
-                        blob.BoundingBox.Y,
+                        blob.BoundingBox.X + x,
+                        blob.BoundingBox.Y + y,
                         blob.BoundingBox.Width,
                         blob.BoundingBox.Height),
                     Label = $"#{blob.Id} Area: {blob.Area:F0}"
@@ -565,11 +600,19 @@ public partial class MainViewModel : ObservableObject
         if (result.MatchLocation.HasValue)
         {
             var loc = result.MatchLocation.Value;
+            if (result.BarcodeValue != null)
+            {
+                // 1D readers usually report the ends of a single scan line.
+                int padX = loc.Width == 0 ? Math.Max(5, loc.Height / 10) : 3;
+                int padY = loc.Height == 0 ? Math.Max(5, loc.Width / 10) : 3;
+                loc = new Rect(loc.X - padX, loc.Y - padY, loc.Width + padX * 2, loc.Height + padY * 2);
+            }
+            else loc = new Rect(loc.X + x, loc.Y + y, loc.Width, loc.Height);
             OverlayShapes.Add(new OverlayShape
             {
                 Type = ShapeType.Rectangle,
                 Bounds = new System.Windows.Rect(loc.X, loc.Y, loc.Width, loc.Height),
-                Label = $"Match: {result.MatchScore:P1}",
+                Label = result.BarcodeValue ?? $"Match: {result.MatchScore:P1}",
                 IsHighlighted = true
             });
         }
