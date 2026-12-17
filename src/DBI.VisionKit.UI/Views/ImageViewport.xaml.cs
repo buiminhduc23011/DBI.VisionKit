@@ -33,6 +33,8 @@ public partial class ImageViewport : DockPanel
         this.calibration = calibration;
         imageWidth = width == 0 ? image?.PixelWidth ?? 0 : width;
         imageHeight = height == 0 ? image?.PixelHeight ?? 0 : height;
+        Dimensions.Text = image == null ? "" : $"{imageWidth} \u00d7 {imageHeight}";
+        ScaleLabel.Visibility = image == null ? Visibility.Collapsed : Visibility.Visible;
         SavePixelsButton.IsEnabled = image != null;
         RefreshPointer();
     }

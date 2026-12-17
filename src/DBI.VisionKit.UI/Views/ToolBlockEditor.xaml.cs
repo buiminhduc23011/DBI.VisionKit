@@ -265,6 +265,7 @@ public partial class ToolBlockEditor : UserControl
         var blobs = node == null ? null : blobResults.GetValueOrDefault(node.Id);
         ShowBlobRows(blobs);
         BlobTab.Visibility = blobs == null ? Visibility.Collapsed : Visibility.Visible;
+        if (Diagnostics.SelectedItem is TabItem { Visibility: Visibility.Collapsed }) LastRunTab.IsSelected = true;
         RefreshSelectedContour();
         BlobContours.Data = node == null ? null : blobContours.GetValueOrDefault(node.Id);
         CalibrationMarks.Visibility = record == null || record == SelectedStep ? Visibility.Visible : Visibility.Collapsed;
@@ -291,14 +292,17 @@ public partial class ToolBlockEditor : UserControl
             }
             catch (JsonException) { /* Incomplete parameter draft. */ }
         }
-        if (node?.TypeId == "dbi.histogram" && Preview.Source != null)
+        if (node?.TypeId is "dbi.histogram" or "dbi.blob" && Preview.Source != null)
         {
             try
             {
-                var settings = record?.Node is {} snapshot ? snapshot.Parameters?.Deserialize<HistogramSettings>() : JsonSerializer.Deserialize<HistogramSettings>(Settings.Text);
+                var json = record?.Node is {} snapshot ? snapshot.Parameters?.GetRawText() : Settings.Text;
+                VisionParameters? settings = node.TypeId == "dbi.blob"
+                    ? JsonSerializer.Deserialize<VisionParameters>(json ?? "null")
+                    : JsonSerializer.Deserialize<HistogramSettings>(json ?? "null");
                 if (settings?.UseRoi == true)
                 {
-                    if (settings.PolygonRegion is { Vertices: { Length: >= 3 } vertices }) ShowPolygon(vertices);
+                    if (settings is HistogramSettings { PolygonRegion.Vertices: { Length: >= 3 } vertices }) ShowPolygon(vertices);
                     else if (settings.GetRoiRect() is { Width: > 0, Height: > 0 } box) ShowOutline(box);
                 }
             }
@@ -309,10 +313,12 @@ public partial class ToolBlockEditor : UserControl
             try
             {
                 var settings = record?.Node is {} snapshot ? snapshot.Parameters?.Deserialize<ReaderSettings>() : JsonSerializer.Deserialize<ReaderSettings>(Settings.Text);
-                var pose = ReaderFixturePose(node);
-                if (settings is { UseRoi: true, RegionInFixture: true } && pose is {} fixturePose &&
-                    settings.GetRoiRect() is { Width: > 0, Height: > 0 } box)
-                    PoseOverlay.Place(Outline,fixturePose.ToFrame(new(box.X,box.Y)),box.Width,box.Height,fixturePose.AngleDegrees,fixturePose.Scale);
+                if (settings is { UseRoi: true } && settings.GetRoiRect() is { Width: > 0, Height: > 0 } box)
+                {
+                    if (!settings.RegionInFixture) ShowOutline(box);
+                    else if (ReaderFixturePose(node) is {} fixturePose)
+                        PoseOverlay.Place(Outline,fixturePose.ToFrame(new(box.X,box.Y)),box.Width,box.Height,fixturePose.AngleDegrees,fixturePose.Scale);
+                }
             }
             catch (JsonException) { /* Incomplete parameter draft. */ }
         }
@@ -326,6 +332,7 @@ public partial class ToolBlockEditor : UserControl
                 var link = recipe.Links.SingleOrDefault(item => item.ToNode == node.Id && item.ToPort == "pose");
                 var input = recipe.Nodes.FirstOrDefault(item => item.Id == link?.FromNode && item.TypeId is "dbi.input.pose" or "dbi.pose.offset");
                 var settings = record?.Node is {} snapshot ? snapshot.Parameters?.Deserialize<ScanSettings>() : JsonSerializer.Deserialize<ScanSettings>(Settings.Text);
+                if (settings?.Roi is not { Width: >= 1 and <= int.MaxValue, Height: >= 1 and <= int.MaxValue }) return;
                 if (input != null && link?.FromPort == (input.TypeId == "dbi.input.pose" ? "value" : "pose") && settings?.Roi is {} roi)
                 {
                     var pose = PoseInputForTeaching(input);
@@ -466,7 +473,6 @@ public partial class ToolBlockEditor : UserControl
     private System.Windows.Media.Imaging.BitmapSource? nativeGray16;
     private System.Windows.Media.Imaging.BitmapSource? sourceGray8;
     private string? imagePath;
-    private sealed record PaletteEntry(string Label, string TypeId);
     private sealed record OutputPort(string Node, string Port)
     {
         public override string ToString() => $"{Node}.{Port}";
@@ -561,7 +567,7 @@ public partial class ToolBlockEditor : UserControl
     private readonly Dictionary<string,(ToolBlockEditor Producer,BlockTextLink Link)> textLinks = new();
     private readonly Dictionary<string,(ToolBlockEditor Producer,BlockPoseLink Link)> poseLinks = new();
     private readonly Dictionary<ToolBlockEditor,Action> numberSourceHandlers = new();
-    private event Action? ResultsInvalidated;
+    internal event Action? ResultsInvalidated;
 
     private void UpdateNumberSources()
     {
@@ -879,7 +885,10 @@ public partial class ToolBlockEditor : UserControl
     {
         imageSets = sources;
         InitializeComponent();
-        ((System.Windows.Controls.Panel)Surface.Parent).Children.Remove(Surface);
+        var staging = (System.Windows.Controls.Panel)Surface.Parent;
+        staging.Children.Remove(Surface);
+        staging.Children.Remove(ImageRecords);
+        ImageViewer.RecordHost.Content = ImageRecords;
         ImageViewer.ImageSurface = Surface;
         SourceSet.ItemsSource = imageSets;
         SetResults.ItemsSource = imageResults;
@@ -1070,6 +1079,8 @@ public partial class ToolBlockEditor : UserControl
         var node = NewTool(id,entry.TypeId);
         recipe.Nodes.Add(node);
         Refresh(node);
+        SetupTab.IsSelected = true;
+        Steps.ScrollIntoView(node);
     }
 
     private static RecipeNode NewTool(string id,string typeId)
@@ -1250,11 +1261,32 @@ public partial class ToolBlockEditor : UserControl
         connectionLines.Data = routes.Count == 0 ? null : geometry;
     }
 
+    private sealed record StepSummary(string Number, string Inputs, Visibility FromPrevious, Visibility ToNext);
+
+    private void UpdateStepHeader(Expander expander)
+    {
+        if (expander.DataContext is not RecipeNode node) return;
+        expander.Tag = displayedRuns.GetValueOrDefault(node.Id);
+        if (ItemsControl.ContainerFromElement(Steps, expander) is not ListBoxItem item) return;
+        int index = Steps.ItemContainerGenerator.IndexFromContainer(item);
+        if (index < 0 || index >= recipe.Nodes.Count) return;
+        var inputs = recipe.Links.Where(link => link.ToNode == node.Id).Select(link => link.FromNode).Distinct().ToArray();
+        // Adjacent arrows denote an actual dependency. Other branches are named under the tool.
+        bool previous = index > 0 && inputs.Contains(recipe.Nodes[index - 1].Id);
+        bool next = index + 1 < recipe.Nodes.Count && recipe.Links.Any(link =>
+            link.FromNode == node.Id && link.ToNode == recipe.Nodes[index + 1].Id);
+        string sources = inputs.Length > 0 ? "\u2190 " + string.Join(", ", inputs)
+            : Describe(node).Inputs.Any() ? "Disconnected" : "Source";
+        var summary = new StepSummary((index + 1).ToString("00"), sources,
+            previous ? Visibility.Visible : Visibility.Collapsed, next ? Visibility.Visible : Visibility.Collapsed);
+        if (!summary.Equals(item.Tag)) item.Tag = summary;
+    }
+
     private void PortContainerLoaded(object sender,RoutedEventArgs e)
     {
         var expander = (Expander)sender;
         portContainers.Add(expander);
-        if (expander.DataContext is RecipeNode node) expander.Tag = displayedRuns.GetValueOrDefault(node.Id);
+        UpdateStepHeader(expander);
         if (expander.IsExpanded) PortsExpanded(sender,e);
     }
 
@@ -1268,7 +1300,7 @@ public partial class ToolBlockEditor : UserControl
     {
         foreach (var expander in portContainers)
         {
-            if (expander.DataContext is RecipeNode node) expander.Tag = displayedRuns.GetValueOrDefault(node.Id);
+            UpdateStepHeader(expander);
         }
         foreach (var expander in expandedPorts) RenderPorts(expander);
     }
@@ -1351,6 +1383,13 @@ public partial class ToolBlockEditor : UserControl
 
     private void StepDropped(object sender, DragEventArgs e)
     {
+        if (e.Data.GetData(typeof(PaletteEntry)) is PaletteEntry entry)
+        {
+            AddPaletteTool(entry);
+            e.Effects = DragDropEffects.Copy;
+            e.Handled = true;
+            return;
+        }
         var from = e.Data.GetData(typeof(Terminal)) as Terminal;
         var to = (e.OriginalSource as FrameworkElement)?.Tag as Terminal;
         var source = from?.Node ?? e.Data.GetData(typeof(RecipeNode)) as RecipeNode;
@@ -1402,6 +1441,7 @@ public partial class ToolBlockEditor : UserControl
         {
             InputControls.Children.Clear();
             var node = Steps.SelectedItem as RecipeNode;
+            if (FocusedInspection && (!IsSingleInspection || node != null && node != recipe.Nodes[^1])) ShowSequence();
             RefreshBlockInputBinding();
             StepName.Text = node?.Id ?? "";
             ElectricMode.IsEnabled = node != null && node.TypeId != "dbi.frame";
@@ -1409,7 +1449,15 @@ public partial class ToolBlockEditor : UserControl
             StepName.IsEnabled = RenameTool.IsEnabled = CopyTool.IsEnabled = RemoveTool.IsEnabled = node != null;
             ToolSettingsActions.Visibility = node == null || node.TypeId is "dbi.frame" or "dbi.distance.calibrated" or "dbi.distance.pixel" or "dbi.distance.fixture" ? Visibility.Collapsed : Visibility.Visible;
             UpdateMoveButtons(node);
-            ToolName.Text = node?.TypeId ?? "";
+            var label = Palette.Items.OfType<PaletteEntry>().FirstOrDefault(item => item.TypeId == node?.TypeId)?.Label;
+            ToolName.Text = node == null ? "Select a tool" : $"{label ?? node.TypeId}   /   {node.Id}";
+            ToolName.ToolTip = node?.TypeId;
+            var task = InspectionTasks.FirstOrDefault(t => t.TypeId == node?.TypeId);
+            SetupHint.Text = task?.Hint;
+            SetupHint.Visibility = task == null ? Visibility.Collapsed : Visibility.Visible;
+            SetupScroll.ScrollToTop();
+            InputSummary.Text = node?.TypeId == "dbi.frame" ? "Select the image source in the block toolbar." : "No input ports";
+            InputSummary.Visibility = node == null || !Describe(node).Inputs.Any() ? Visibility.Visible : Visibility.Collapsed;
             FixtureDistanceHint.Visibility = node?.TypeId == "dbi.distance.fixture" ? Visibility.Visible : Visibility.Collapsed;
             SettingsPanel.Visibility = node is null || node.TypeId is "dbi.frame" or "dbi.distance.calibrated" or "dbi.distance.pixel" or "dbi.distance.fixture" ? Visibility.Collapsed : Visibility.Visible;
             TemplateButton.Visibility = node?.TypeId == "dbi.locate" ? Visibility.Visible : Visibility.Collapsed;
@@ -1419,8 +1467,8 @@ public partial class ToolBlockEditor : UserControl
             if (node is null) return;
             foreach (var input in Describe(node).Inputs)
             {
-                InputControls.Children.Add(new TextBlock { Text = $"{input.Id} ({input.Type}{(input.Unit == null ? "" : ", " + input.Unit)})" });
                 var picker = new ComboBox();
+                InputControls.Children.Add(new Label { Content = $"{input.Id} ({input.Type}{(input.Unit == null ? "" : ", " + input.Unit)})", Target = picker });
                 picker.Items.Add("(disconnected)");
                 foreach (var source in recipe.Nodes.Where(n => n.Id != node.Id)
                     .OrderBy(n => input.Type == PortType.Pose2D && n.TypeId == "dbi.frame"))
@@ -1438,6 +1486,7 @@ public partial class ToolBlockEditor : UserControl
                 };
                 InputControls.Children.Add(picker);
             }
+            ArrangeFields(InputControls);
         }
         finally { rendering = false; }
     }
@@ -1452,7 +1501,8 @@ public partial class ToolBlockEditor : UserControl
             if (node.TypeId == "dbi.calibration.planar") ClearCalibrationPreview();
             drafts[node.Id] = Settings.Text;
             if (!writingFields) BuildFields(node);
-            if (node.TypeId == "dbi.locate") DrawRunRegion(node);
+            if (node.TypeId is "dbi.locate" or "dbi.caliper.center" or "dbi.caliper.edge" or "dbi.blob" or "dbi.histogram" or "dbi.ocr" or "dbi.barcode")
+                DrawRunRegion(node);
             Status.Text = "";
             ScheduleElectricRun();
         }
@@ -1570,6 +1620,7 @@ public partial class ToolBlockEditor : UserControl
         var source = SourceSet.SelectedItem as ImageSet;
         IReadOnlyList<string> files = imageLink != null ? [LinkLabel] : source!.Camera == null ? source.Files : [source.Name];
         CalibratedPixels.Source = null;
+        ImageTab.IsSelected = true;
         CalibratedTab.Visibility = Visibility.Collapsed;
         frameIndex = index;
         if (!ReferenceEquals(FramePicker.Tag,files))
@@ -1887,12 +1938,14 @@ public partial class ToolBlockEditor : UserControl
                 var elapsed = run.Duration?.TotalMilliseconds.ToString("0.00");
                 var status = $"{Path.GetFileName(imagePath)}   {run.Status}   {elapsed} ms";
                 if (run.Diagnostic != null) status += $"   {run.Diagnostic}";
+                var verdictsForStep = run.Outputs.Values.OfType<Verdict>().ToArray();
                 var display = new ToolRunDisplay(run.Status,status,values,run.Outputs.GetValueOrDefault("measurements") as BlobMeasurement[],
-                    run.Outputs.GetValueOrDefault("bins") as HistogramBin[],run.Outputs.GetValueOrDefault("profile") as CaliperProfile ?? run.DiagnosticProfile);
+                    run.Outputs.GetValueOrDefault("bins") as HistogramBin[],run.Outputs.GetValueOrDefault("profile") as CaliperProfile ?? run.DiagnosticProfile,
+                    elapsed == null ? "" : $"{elapsed} ms",string.Join(", ",verdictsForStep));
                 displayedRuns[pair.Key] = display;
                 if (resultWindows.TryGetValue(pair.Key,out var window)) window.Display(display);
                 return new RunRecord(pair.Key,run.Status,elapsed,run.Diagnostic ?? string.Join(", ",values.Select(v => $"{v.Port} = {v.Value}")),
-                    run.Outputs.Values.OfType<Verdict>().ToArray());
+                    verdictsForStep);
             }).ToArray();
             Records.ItemsSource = records;
             RefreshBlockOutputs();

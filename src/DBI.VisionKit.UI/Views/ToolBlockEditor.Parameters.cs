@@ -34,6 +34,7 @@ public partial class ToolBlockEditor
     {
         ClearCalibrationPreview();
         Fields.Children.Clear();
+        Fields.RowDefinitions.Clear();
         Outline.Visibility = Visibility.Collapsed;
         DrawPolygon.Visibility = node?.TypeId == "dbi.histogram" ? Visibility.Visible : Visibility.Collapsed;
         DrawSearchRegion.Visibility = node?.TypeId == "dbi.locate" ? Visibility.Visible : Visibility.Collapsed;
@@ -54,11 +55,11 @@ public partial class ToolBlockEditor
         {
             foreach (var residual in calibrationResiduals) residual.Text = "";
             CalibratedPixels.Source = null;
+            if (CalibratedTab.IsSelected) ImageTab.IsSelected = true;
             CalibratedTab.Visibility = Visibility.Collapsed;
             writingFields = true;
             try { Settings.Text = data.ToJsonString(indented); }
             finally { writingFields = false; }
-            Outline.Visibility = Visibility.Collapsed;
         }
 
         TextBox Field(string key, string label, object fallback, JsonObject? parent = null)
@@ -360,6 +361,9 @@ public partial class ToolBlockEditor
                         fraction.IsEnabled = mode.SelectedIndex == 1;
                         softLowPercent.IsEnabled = softHighPercent.IsEnabled = steps.IsEnabled = mode.SelectedIndex == 4;
                         softLow.IsEnabled = softHigh.IsEnabled = mode.SelectedIndex == 2;
+                        foreach (var field in new[] { blur, unitLevel, fixedThreshold, leftTail, rightTail, fraction,
+                            softLowPercent, softHighPercent, steps, softLow, softHigh })
+                            field.Visibility = field.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
                     }
                     var polarity = AddBlobSegmentationFields(data,Commit);
                     SetMode();
@@ -395,6 +399,7 @@ public partial class ToolBlockEditor
                 Field(prefix + "Height","Region height (px)",100,firstRegion);
                 break;
         }
+        ArrangeFields(Fields);
     }
 
     private ComboBox AddBlobSegmentationFields(JsonObject data, Action commit)
@@ -509,6 +514,7 @@ public partial class ToolBlockEditor
     private void ClearCalibrationPreview()
     {
         CalibratedPixels.Source = null;
+        if (CalibratedTab.IsSelected) ImageTab.IsSelected = true;
         CalibratedTab.Visibility = Visibility.Collapsed;
         calibrationResiduals.Clear();
     }

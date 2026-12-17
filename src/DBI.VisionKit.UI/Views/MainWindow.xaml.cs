@@ -116,6 +116,7 @@ public partial class MainWindow
                         existing.Camera = source.Camera;
                         existing.CameraPreview = source.CameraPreview;
                     }
+                    HomeSource.SelectedItem = existing ?? source;
                     return;
                 }
                 imageSets.Add(source);
@@ -129,7 +130,12 @@ public partial class MainWindow
     private readonly ObservableCollection<WorkspaceRunEntry> workspaceHistory = new();
     private long workspaceRunNumber;
 
-    private void ClearWorkspaceHistory(object sender,RoutedEventArgs e) => workspaceHistory.Clear();
+    private void ClearWorkspaceHistory(object sender,RoutedEventArgs e)
+    {
+        workspaceHistory.Clear();
+        cycleTotals = new();
+        ShowCycle(null);
+    }
 
     private async void ExportWorkspaceHistory(object sender,RoutedEventArgs e)
     {
@@ -165,6 +171,7 @@ public partial class MainWindow
         }
         using var stop = new CancellationTokenSource();
         workspaceRun = stop;
+        OperatorButton.IsEnabled = false;
         WorkspaceBody.IsEnabled = RunWorkspaceButton.IsEnabled = RepeatWorkspaceButton.IsEnabled = false;
         StopWorkspaceButton.IsEnabled = true;
         int current = 0;
@@ -184,7 +191,15 @@ public partial class MainWindow
             current = index;
             currentCycle = cycle;
             started = Stopwatch.GetTimestamp();
-            if (index == 0) cycleStart = started;
+            if (index == 0)
+            {
+                cycleStart = started;
+                if (InOperatorMode && (!continuous || cycle == 1))
+                {
+                    CycleVerdict.Background = (Brush)FindResource("StudioDark");
+                    CycleVerdict.Text = "RUNNING";
+                }
+            }
             WorkspaceRunStatus.Text = $"{(continuous ? $"Cycle {cycle}: " : "")}Running {tabs[index].Header} ({index + 1}/{tabs.Length})";
         }
         void FinishBlock(long cycle,int index,GraphRunStatus status,string detail)
@@ -201,6 +216,9 @@ public partial class MainWindow
         {
             var result = status == GraphRunStatus.Completed ? WorkspaceRunHistory.CycleResult(outcomes,editors.Length) : "Undetermined";
             AddHistory(cycle,"Workspace",status.ToString(),result,cycleStart,detail);
+            var entry = workspaceHistory[0];
+            cycleTotals.Add(entry);
+            ShowCycle(entry);
             outcomes.Clear();
         }
         try
@@ -225,7 +243,7 @@ public partial class MainWindow
         catch (Exception ex)
         {
             if (outcomes.Count > 0) FinishCycle(currentCycle,GraphRunStatus.Faulted,ex.Message);
-            WorkspaceTabs.SelectedItem = tabs[current];
+            if (!InOperatorMode) WorkspaceTabs.SelectedItem = tabs[current];
             WorkspaceRunStatus.Text = $"{tabs[current].Header}: {ex.Message}";
         }
         finally
@@ -234,6 +252,8 @@ public partial class MainWindow
             WorkspaceBody.IsEnabled = true;
             RunWorkspaceButton.IsEnabled = RepeatWorkspaceButton.IsEnabled = editors.Length > 0;
             StopWorkspaceButton.IsEnabled = false;
+            OperatorButton.IsEnabled = ActiveEditor != null;
+            CommandManager.InvalidateRequerySuggested();
         }
     }
 
@@ -329,12 +349,19 @@ public partial class MainWindow
         if (((TabControl)sender).SelectedItem is TabItem selected && selected != HomeTab) lastWorkTab = selected;
         BlockList.SelectedItem = BlockList.Items.OfType<ListBoxItem>()
             .FirstOrDefault(item => item.Tag == ((TabControl)sender).SelectedItem);
+        UpdateSidebar();
         var editor = ActiveEditor;
         WorkspacePaletteTab.IsEnabled = editor != null;
-        WorkspacePalette.ItemsSource = editor?.Palette.ItemsSource;
+        OperatorButton.IsEnabled = editor != null && workspaceRun == null;
+        SetWorkspacePalette(editor);
         WorkspacePalette.SelectedItem = editor?.Palette.SelectedItem;
+        if (WorkspacePalette.HasItems && WorkspacePalette.SelectedIndex == -1) WorkspacePalette.SelectedIndex = 0;
         if (editor == null) SidebarTabs.SelectedIndex = 0;
-        else WorkspacePalettePanel.SetBinding(IsEnabledProperty,new System.Windows.Data.Binding("IsEnabled") { Source = editor.EditorDock });
+        else
+        {
+            WorkspacePalettePanel.SetBinding(IsEnabledProperty,new System.Windows.Data.Binding("IsEnabled") { Source = editor.EditorDock });
+            SidebarTabs.SelectedItem = WorkspacePaletteTab;
+        }
     }
 
     private void AddWorkspaceToolClick(object sender,RoutedEventArgs e) => AddPaletteSelection();
@@ -543,7 +570,7 @@ public partial class MainWindow
     private void AddToolBlock(object sender, RoutedEventArgs e)
     {
         var editor = new ToolBlockEditor(imageSets);
-        editor.SourceSet.SelectedItem = SourceSets.SelectedItem;
+        editor.SourceSet.SelectedItem = sender == HomeNewBlock ? HomeSource.SelectedItem : SourceSets.SelectedItem;
         AddEditorTab(editor);
     }
 
@@ -567,7 +594,9 @@ public partial class MainWindow
         if (tab.Content is Button { Tag: Window floating }) floating.Close();
         foreach (var item in items.Where((_,i) => i != index))
             ((ToolBlockEditor)((TabItem)item.Tag).Tag).RemoveBlockReference(index);
+        editor.ResultsInvalidated -= InvalidateOperatorCycle;
         editor.DetachFromWorkspace();
+        InvalidateOperatorCycle();
         if (ReferenceEquals(lastWorkTab,tab)) lastWorkTab = null;
         BlockList.Items.Remove(items[index]);
         WorkspaceTabs.Items.Remove(tab);
@@ -575,7 +604,7 @@ public partial class MainWindow
         foreach (var item in BlockList.Items.Cast<ListBoxItem>())
         {
             var remaining = (TabItem)item.Tag;
-            remaining.Header = $"ToolBlock {++sequence}";
+            remaining.Header = ((ToolBlockEditor)remaining.Tag).BlockTitle(++sequence);
             item.Content = remaining.Header;
             if (remaining.Content is Button { Tag: Window window } button)
             {
@@ -584,6 +613,7 @@ public partial class MainWindow
             }
         }
         blockCount = sequence;
+        UpdateSidebar();
         RunWorkspaceButton.IsEnabled = sequence > 0;
         RepeatWorkspaceButton.IsEnabled = sequence > 0;
         WorkspaceRunStatus.Text = "";
@@ -591,15 +621,26 @@ public partial class MainWindow
 
     private void AddEditorTab(ToolBlockEditor editor)
     {
+        InvalidateOperatorCycle();
+        editor.ResultsInvalidated += InvalidateOperatorCycle;
+        editor.FocusInspection();
         editor.PaletteColumn.Width = new GridLength(0);
         editor.LocalPalettePanel.Visibility = Visibility.Collapsed;
-        var tab = new TabItem { Header = $"ToolBlock {++blockCount}", Content = editor, Tag = editor,
+        var tab = new TabItem { Header = editor.BlockTitle(++blockCount), Content = editor, Tag = editor,
             HeaderTemplate = (DataTemplate)FindResource("BlockTabHeader") };
         WorkspaceTabs.Items.Add(tab);
-        BlockList.Items.Add(new ListBoxItem { Content = tab.Header, Tag = tab });
+        var entry = new ListBoxItem { Content = tab.Header, Tag = tab };
+        BlockList.Items.Add(entry);
+        editor.InspectionExpanded += () =>
+        {
+            entry.Content = tab.Header = editor.BlockTitle(BlockList.Items.IndexOf(entry) + 1);
+            ShowSidebar.IsChecked = true;
+            UpdateSidebar();
+        };
         RunWorkspaceButton.IsEnabled = true;
         RepeatWorkspaceButton.IsEnabled = true;
         WorkspaceTabs.SelectedItem = tab;
+        UpdateSidebar();
     }
 
     private const string WorkspaceFilter = "VisionKit workspace|*.workspace.json|JSON|*.json";
@@ -638,7 +679,7 @@ public partial class MainWindow
     private readonly WorkspaceChangeTracker workspaceChanges = new();
     private bool closeApproved;
     private bool workspaceSaving;
-    private void CanSaveWorkspace(object sender,CanExecuteRoutedEventArgs e) => e.CanExecute = WorkspaceBody.IsEnabled && !workspaceSaving;
+    private void CanSaveWorkspace(object sender,CanExecuteRoutedEventArgs e) => e.CanExecute = WorkspaceBody?.IsEnabled == true && !workspaceSaving && !InOperatorMode;
     private async void SaveWorkspaceCommandExecuted(object sender,ExecutedRoutedEventArgs e) => await SaveWorkspaceFile(false);
     private async void SaveWorkspaceAsCommandExecuted(object sender,ExecutedRoutedEventArgs e) => await SaveWorkspaceFile(true);
     private async void SaveWorkspace(object sender, RoutedEventArgs e) => await SaveWorkspaceFile(false);
@@ -775,22 +816,30 @@ public partial class MainWindow
         }
     }
 
-    private async void OpenCaliperSample(object sender,RoutedEventArgs e)
+    private async void OpenCaliperSample(object sender,RoutedEventArgs e) =>
+        await OpenSample("Caliper", "Caliper inspection", ["reference","shifted","lower","upper","wide","missing","single-edge","outside"]);
+
+    private async void OpenFlangeSample(object sender,RoutedEventArgs e) =>
+        await OpenSample("Flange", "Flange bore", FlangeFrames, sender == HomeSample ? previewIndex : 0);
+
+    private async Task OpenSample(string sample, string title, string[] frames, int index = 0)
     {
         MainWindow? opened = null;
         try
         {
-            var folder = Path.Combine(AppContext.BaseDirectory,"Samples","Caliper");
+            var folder = Path.Combine(AppContext.BaseDirectory,"Samples",sample);
             opened = new MainWindow();
             var editor = new ToolBlockEditor(opened.imageSets);
             await editor.LoadBlock(Path.Combine(folder,"part.vision.json"));
-            string[] frames = ["reference","shifted","lower","upper","wide","missing","single-edge","outside"];
             editor.LoadImages(frames.Select(name => Path.Combine(folder,"images",name + ".png")).ToArray());
             opened.SourceSets.SelectedIndex = 0;
             opened.AddEditorTab(editor);
-            opened.Title = "Caliper inspection | DBI VisionKit";
+            editor.FramePicker.SelectedIndex = index;
+            editor.Steps.SelectedIndex = 2;
+            opened.Title = $"{title} | DBI VisionKit";
             opened.workspaceChanges.MarkSaved(opened.CaptureWorkspace(opened.ChangeReferencePath));
             opened.Show();
+            await opened.StartWorkspace(false);
         }
         catch (Exception ex)
         {
@@ -808,7 +857,11 @@ public partial class MainWindow
     public MainWindow()
     {
         InitializeComponent();
+        HomeSource.ItemsSource = imageSets;
+        InspectionTasks.ItemsSource = ToolBlockEditor.InspectionTasks;
+        UpdateSidebar();
         WorkspaceHistoryList.ItemsSource = workspaceHistory;
+        ShowCycle(null);
         RefreshRecentWorkspaces();
         Activated += (_,_) => RefreshRecentWorkspaces();
         SourceSets.ItemsSource = new System.Windows.Data.ListCollectionView(imageSets)

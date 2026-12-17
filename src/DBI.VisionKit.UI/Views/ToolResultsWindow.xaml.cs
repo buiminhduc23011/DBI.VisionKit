@@ -5,7 +5,7 @@ using DBI.VisionKit.Core;
 namespace DBI.VisionKit.UI.Views;
 
 internal sealed record ToolOutputValue(string Port,string Value);
-internal sealed record ToolRunDisplay(NodeRunStatus Outcome,string Status,ToolOutputValue[] Outputs,BlobMeasurement[]? Blobs,HistogramBin[]? Bins,CaliperProfile? Profile);
+internal sealed record ToolRunDisplay(NodeRunStatus Outcome,string Status,ToolOutputValue[] Outputs,BlobMeasurement[]? Blobs,HistogramBin[]? Bins,CaliperProfile? Profile, string Elapsed, string VerdictLabel);
 
 public partial class ToolResultsWindow : Window
 {

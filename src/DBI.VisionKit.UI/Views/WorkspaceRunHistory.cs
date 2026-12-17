@@ -8,6 +8,23 @@ namespace DBI.VisionKit.UI.Views;
 internal sealed record WorkspaceRunEntry(string Time,string Cycle,string Block,string Status,string Result,string Milliseconds,string Details);
 internal sealed record WorkspaceBlockOutcome(GraphRunStatus Status,Verdict[] Verdicts,bool AllToolsEvaluated);
 
+// Count workspace cycles independently of the bounded list of block and cycle records.
+internal sealed class WorkspaceCycleTotals
+{
+    internal long Ok { get; private set; }
+    internal long Ng { get; private set; }
+    internal long Errors { get; private set; }
+    internal long Other { get; private set; }
+
+    internal void Add(WorkspaceRunEntry entry)
+    {
+        if (entry.Status == nameof(GraphRunStatus.Faulted)) Errors++;
+        else if (entry.Status == nameof(GraphRunStatus.Completed) && entry.Result == "OK") Ok++;
+        else if (entry.Status == nameof(GraphRunStatus.Completed) && entry.Result == "NG") Ng++;
+        else Other++;
+    }
+}
+
 internal static class WorkspaceRunHistory
 {
     internal static string Result(GraphRunStatus status,IEnumerable<Verdict> verdicts,bool allToolsEvaluated = true)

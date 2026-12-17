@@ -26,6 +26,99 @@ public class StudioAcceptance
     private static string ImagePath(string name) => Path.Combine(AppContext.BaseDirectory,"images",name+".png");
 
     [Fact]
+    public Task InspectionTasksOpenConnectedAndKeepTheirSetupAfterRestore() => OnDesktop(async () =>
+    {
+        foreach (var task in ToolBlockEditor.InspectionTasks)
+        {
+            var editor = new ToolBlockEditor();
+            editor.ConfigureInspection(task);
+            editor.FocusInspection();
+            Assert.True(editor.FocusedInspection);
+            Assert.Equal(Visibility.Collapsed,editor.SequencePanel.Visibility);
+            var session = editor.CaptureSession();
+            var tool = session.Recipe.Nodes.Single(n => n.TypeId == task.TypeId);
+            Assert.Equal(tool.Id,session.SelectedStep);
+            Assert.Contains(new RecipeLink("image","frame",tool.Id,"frame"),session.Recipe.Links);
+            if (task.TypeId == "dbi.caliper.center")
+                Assert.Contains(new RecipeLink("origin","value",tool.Id,"pose"),session.Recipe.Links);
+
+            var restored = new ToolBlockEditor();
+            restored.RestoreSession(session);
+            restored.FocusInspection();
+            Assert.True(restored.FocusedInspection);
+            restored.LoadImage(ImagePath("reference"));
+            if (task.TypeId is "dbi.blob" or "dbi.histogram")
+            {
+                await restored.RunBlock();
+                Assert.Equal(NodeRunStatus.Completed,restored.Records.Items.Cast<ToolBlockEditor.RunRecord>()
+                    .Single(record => record.Step == tool.Id).Status);
+            }
+            restored.AdvancedSetup.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(Visibility.Visible,restored.SequencePanel.Visibility);
+            Assert.Equal(session.Recipe.Links,restored.CaptureSession().Recipe.Links);
+        }
+    });
+
+    [Fact]
+    public Task FlangeExampleLocatesAndJudgesTheBore() => OnDesktop(async () =>
+    {
+        var folder = Path.Combine(AppContext.BaseDirectory,"Samples","Flange");
+        var editor = new ToolBlockEditor();
+        await editor.LoadBlock(Path.Combine(folder,"part.vision.json"));
+        editor.LoadImages(new[] { "nominal", "shifted", "oversize" }
+            .Select(name => Path.Combine(folder,"images",name + ".png")).ToArray());
+        editor.Steps.SelectedIndex = 2;
+        foreach (var (index,expected) in new[] { (0,Verdict.OK), (1,Verdict.OK), (2,Verdict.NG) })
+        {
+            editor.FramePicker.SelectedIndex = index;
+            await editor.RunBlock();
+            var rows = editor.Records.Items.Cast<ToolBlockEditor.RunRecord>().ToArray();
+            Assert.All(rows, row => Assert.True(row.Status == NodeRunStatus.Completed, row.Detail));
+            Assert.True(expected == Assert.Single(rows.SelectMany(row => row.Verdicts!)),
+                string.Join(Environment.NewLine,rows.Select(row => row.Detail)));
+            Assert.Equal(Visibility.Visible,editor.EdgePair.Visibility);
+        }
+    });
+
+    [Fact]
+    public Task ToolSelectionAndNumericRoiStayInSyncWithTheViewer() => OnDesktop(async () =>
+    {
+        var folder = Path.Combine(AppContext.BaseDirectory,"Samples","Flange");
+        var editor = new ToolBlockEditor();
+        await editor.LoadBlock(Path.Combine(folder,"part.vision.json"));
+        editor.LoadImage(Path.Combine(folder,"images","nominal.png"));
+        await editor.RunBlock();
+        editor.Records.SelectedItem = editor.Records.Items.Cast<ToolBlockEditor.RunRecord>().Single(row => row.Step == "measure");
+        Assert.Equal("measure",editor.StepName.Text);
+        Assert.True(editor.ImageTab.IsSelected && editor.SetupTab.IsSelected);
+        Assert.Equal(Visibility.Visible,editor.CaliperProfileTab.Visibility);
+        editor.CaliperProfileTab.IsSelected = true;
+        var width = editor.Fields.Children.OfType<TextBox>().Single(field => Equals(field.Tag,"Width"));
+        width.Text = "140";
+        Assert.Equal(Visibility.Visible,editor.Outline.Visibility);
+        Assert.Equal(140,editor.Outline.Width);
+        Assert.Empty(editor.Records.Items);
+        Assert.True(editor.LastRunTab.IsSelected);
+        Assert.Equal(Visibility.Collapsed,editor.EdgePair.Visibility);
+        width.Text = "-1";
+        Assert.Equal(Visibility.Collapsed,editor.Outline.Visibility);
+    });
+
+    [Fact]
+    public Task PaletteSearchIncludesGroupAndKeepsTheToolCatalogIntact() => OnDesktop(() =>
+    {
+        var editor = new ToolBlockEditor();
+        var palette = editor.Palette.Items.Cast<ToolBlockEditor.PaletteEntry>().ToArray();
+        var tools = palette.Where(tool => tool.Matches("CALIPER")).ToArray();
+        Assert.Equal(2, tools.Length);
+        Assert.All(tools, tool => Assert.True(tool.Matches("measurement")));
+        editor.AddPaletteTool(tools[1]);
+        Assert.Equal(tools[1].TypeId, Assert.IsType<RecipeNode>(editor.Steps.SelectedItem).TypeId);
+        Assert.Equal(palette.Length, editor.Palette.Items.Count);
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public Task PresetRestoresCaliperPairSelectionAndOlderPresetUsesDefault() => OnDesktop(() =>
     {
         var vm = new MainViewModel([new CaliperTool()],new VisionParameters()) { IsRealTimeEnabled = false };
@@ -2561,8 +2654,10 @@ public class StudioAcceptance
         try
         {
             host.Show();
+            host.UpdateLayout();
+            Assert.True(editor.ImageTab.IsSelected);
+            Assert.True(editor.ImageViewer.IsVisible);
             editor.LoadImage(ImagePath("reference"));
-            editor.ImageTab.IsSelected = true;
             host.UpdateLayout();
             var viewer = editor.ImageViewer;
             Assert.Same(editor.Surface,viewer.ImageSurface);

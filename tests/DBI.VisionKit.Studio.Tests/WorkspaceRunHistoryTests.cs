@@ -10,6 +10,20 @@ namespace DBI.VisionKit.Studio.Tests;
 public class WorkspaceRunHistoryTests
 {
     [Fact]
+    public void OperatorTotalsSeparateFaultsAndIncompleteCyclesFromVerdicts()
+    {
+        var totals = new WorkspaceCycleTotals();
+        void Record(GraphRunStatus status, string result) =>
+            totals.Add(new("", "", "Workspace", status.ToString(), result, "1", ""));
+        Record(GraphRunStatus.Completed, "OK");
+        Record(GraphRunStatus.Completed, "NG");
+        Record(GraphRunStatus.Completed, "Undetermined");
+        Record(GraphRunStatus.Cancelled, "Undetermined");
+        Record(GraphRunStatus.Faulted, "Undetermined");
+        Assert.Equal((1L,1L,1L,2L), (totals.Ok,totals.Ng,totals.Errors,totals.Other));
+    }
+
+    [Fact]
     public void ResultRequiresSuccessfulRunAndExplicitVerdicts()
     {
         Assert.Equal("Undetermined",WorkspaceRunHistory.Result(GraphRunStatus.Completed,[]));

@@ -2,87 +2,171 @@
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:views="clr-namespace:DBI.VisionKit.UI.Views"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
- <DockPanel Margin="6">
-  <Button x:Name="StopButton" DockPanel.Dock="Top" Content="Stop" Visibility="Collapsed" Click="StopClick" HorizontalAlignment="Left"/>
+ <UserControl.Resources>
+  <ResourceDictionary>
+   <ResourceDictionary.MergedDictionaries>
+    <ResourceDictionary Source="StudioStyles.xaml"/>
+   </ResourceDictionary.MergedDictionaries>
+   <Style TargetType="Label">
+    <Setter Property="Padding" Value="2,3"/>
+    <Setter Property="VerticalAlignment" Value="Center"/>
+    <Setter Property="Foreground" Value="#3D526A"/>
+    <Setter Property="ContentTemplate">
+     <Setter.Value><DataTemplate><TextBlock TextWrapping="Wrap" Text="{Binding}"/></DataTemplate></Setter.Value>
+    </Setter>
+   </Style>
+   <Style x:Key="OutcomeText" TargetType="TextBlock">
+    <Setter Property="Foreground" Value="#596D81"/>
+    <Style.Triggers>
+     <Trigger Property="Text" Value="Completed"><Setter Property="Foreground" Value="{StaticResource StudioRun}"/></Trigger>
+     <Trigger Property="Text" Value="OK"><Setter Property="Foreground" Value="{StaticResource StudioRun}"/></Trigger>
+     <Trigger Property="Text" Value="NG"><Setter Property="Foreground" Value="{StaticResource StudioStop}"/></Trigger>
+     <Trigger Property="Text" Value="Faulted"><Setter Property="Foreground" Value="{StaticResource StudioStop}"/></Trigger>
+     <Trigger Property="Text" Value="Skipped"><Setter Property="Foreground" Value="#956210"/></Trigger>
+    </Style.Triggers>
+   </Style>
+  </ResourceDictionary>
+ </UserControl.Resources>
+ <DockPanel Margin="0,3,0,0" TextElement.FontSize="{DynamicResource StudioBodySize}" TextOptions.TextFormattingMode="Display" TextElement.Foreground="{StaticResource StudioInk}" Background="{StaticResource StudioFrame}">
+  <Button x:Name="StopButton" DockPanel.Dock="Top" Content="Stop block" Visibility="Collapsed" Click="StopClick"
+          Background="{StaticResource StudioStop}" Foreground="White" HorizontalAlignment="Left"/>
   <DockPanel x:Name="EditorDock">
-  <ComboBox x:Name="SourceSet" DockPanel.Dock="Left" Width="24" Margin="0,0,4,0"
-            AutomationProperties.Name="Select ToolBlock image source" ToolTip="Select image source"
-            DisplayMemberPath="Name" TextSearch.TextPath="Name" SelectionChanged="SourceChanged">
-   <ComboBox.ItemContainerStyle>
-    <Style TargetType="ComboBoxItem"><Setter Property="AutomationProperties.Name" Value="{Binding Name}"/></Style>
-   </ComboBox.ItemContainerStyle>
-   <ComboBox.Template>
-    <ControlTemplate TargetType="ComboBox">
-     <Grid>
-      <ToggleButton x:Name="SourceRail" Focusable="False" ClickMode="Press" Padding="0" BorderThickness="0"
-                    Background="#DDE1E5" VerticalContentAlignment="Top"
-                    IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
-       <TextBlock x:Name="SourceGlyph" Text="&#xEB9F;" FontFamily="Segoe MDL2 Assets" FontSize="15" Margin="0,56,0,0"/>
-      </ToggleButton>
-      <Popup x:Name="PART_Popup" AllowsTransparency="True" Focusable="False"
-             IsOpen="{TemplateBinding IsDropDownOpen}" Placement="Right" PlacementTarget="{Binding ElementName=SourceGlyph}">
-       <Border Background="{DynamicResource {x:Static SystemColors.WindowBrushKey}}" BorderBrush="#9CA6B1" BorderThickness="1" MinWidth="150">
-        <Grid>
-         <ScrollViewer MaxHeight="{TemplateBinding MaxDropDownHeight}" VerticalScrollBarVisibility="Auto">
-          <ItemsPresenter/>
-         </ScrollViewer>
-         <TextBlock x:Name="EmptySources" Text="No image sources" Visibility="Collapsed" Margin="6,3" Foreground="DimGray"/>
-        </Grid>
-       </Border>
-      </Popup>
-     </Grid>
-     <ControlTemplate.Triggers>
-      <Trigger Property="HasItems" Value="False"><Setter TargetName="EmptySources" Property="Visibility" Value="Visible"/></Trigger>
-      <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="SourceRail" Property="Background" Value="#CCE5F7"/></Trigger>
-     </ControlTemplate.Triggers>
-    </ControlTemplate>
-   </ComboBox.Template>
-  </ComboBox>
-  <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6">
-   <Button Content="Open block..." Click="OpenBlock"/>
-   <Button Content="Save block..." Click="SaveBlock"/>
-
-   <Button Content="Run once" Click="RunOnce"/>
-   <Button x:Name="RunSetButton" Content="Run image set" Click="RunSetClick"/>
-   <Button x:Name="RepeatButton" Content="Run continuously" Click="RepeatClick"/>
+  <WrapPanel DockPanel.Dock="Top" Background="#F2F6FA" Margin="0,0,0,3">
+   <Button x:Name="AdvancedSetup" Click="ExpandInspection" Content="Advanced setup" Visibility="Collapsed" ToolTip="Show tool sequence, input connections and palette"/>
+   <StackPanel Orientation="Horizontal" x:Name="BlockCommands">
+   <TextBlock Text="BLOCK" Style="{StaticResource StudioSection}" VerticalAlignment="Center"/>
+   <Button Content="Open" ToolTip="Open block" Click="OpenBlock"/>
+   <Button Content="Save" ToolTip="Save block" Click="SaveBlock"/>
+   <Button Content="Run block" Click="RunOnce" Background="{StaticResource StudioRun}" Foreground="White"/>
+   <Button x:Name="RunSetButton" Content="Run set" ToolTip="Run image set" Click="RunSetClick"/>
+   <Button x:Name="RepeatButton" Content="Repeat" ToolTip="Run this block continuously" Click="RepeatClick"/>
+   </StackPanel>
+   <WrapPanel>
+   <TextBlock Text="SOURCE" Style="{StaticResource StudioSection}" VerticalAlignment="Center" Margin="6,0,0,0"/>
+   <ComboBox x:Name="SourceSet" Width="140" Margin="1" VerticalContentAlignment="Center"
+             AutomationProperties.Name="Select ToolBlock image source" ToolTip="Select image source"
+             DisplayMemberPath="Name" TextSearch.TextPath="Name" SelectionChanged="SourceChanged">
+    <ComboBox.ItemContainerStyle>
+     <Style TargetType="ComboBoxItem"><Setter Property="AutomationProperties.Name" Value="{Binding Name}"/></Style>
+    </ComboBox.ItemContainerStyle>
+   </ComboBox>
+   <Button Content="Add images" Tag="{x:Static views:FluentIcons.Image}" ContentTemplate="{StaticResource StudioLabeledIcon}" Click="ChooseImage" ToolTip="Add images to the block"/>
+   </WrapPanel>
   </WrapPanel>
-  <WrapPanel DockPanel.Dock="Top" Margin="0,0,0,6">
-   <TextBlock Text="{Binding SelectedItem.Name, ElementName=SourceSet}" MaxWidth="200" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,4,0"/>
-   <Button Content="Add images..." Click="ChooseImage"/>
-   <Button Content="Previous" x:Name="PreviousFrame" Click="PreviousClick" IsEnabled="False" Margin="8,0,0,0"/>
-   <Button Content="Next" x:Name="NextFrame" Click="NextClick" IsEnabled="False"/>
-   <ComboBox x:Name="FramePicker" Margin="4,0" MinWidth="90" MaxWidth="210" Visibility="Collapsed"
+  <DockPanel DockPanel.Dock="Bottom" Background="#F4F7FA" MinHeight="24">
+   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+   <Button Content="{x:Static views:FluentIcons.ChevronLeft}" ContentTemplate="{DynamicResource StudioIcon}" x:Name="PreviousFrame" ToolTip="Previous frame" AutomationProperties.Name="Previous frame" Click="PreviousClick" IsEnabled="False"/>
+   <Button Content="{x:Static views:FluentIcons.ChevronRight}" ContentTemplate="{DynamicResource StudioIcon}" x:Name="NextFrame" ToolTip="Next frame" AutomationProperties.Name="Next frame" Click="NextClick" IsEnabled="False"/>
+   <ComboBox x:Name="FramePicker" Margin="4,0" MinWidth="90" MaxWidth="140" Visibility="Collapsed"
              DisplayMemberPath="Name" TextSearch.TextPath="Name" AutomationProperties.Name="Select image in set" SelectionChanged="FramePicked">
     <ComboBox.ItemContainerStyle><Style TargetType="ComboBoxItem"><Setter Property="ToolTip" Value="{Binding Path}"/></Style></ComboBox.ItemContainerStyle>
    </ComboBox>
-   <TextBlock x:Name="FrameLabel" VerticalAlignment="Center" Margin="8,0"/>
-  </WrapPanel>
-  <TextBlock DockPanel.Dock="Bottom" x:Name="Status" TextWrapping="Wrap" Margin="2,6"/>
+   </StackPanel>
+   <TextBlock x:Name="FrameLabel" DockPanel.Dock="Right" MaxWidth="230" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="8,0"/>
+   <TextBlock x:Name="Status" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="8,0" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
+  </DockPanel>
   <Grid>
-   <Grid.ColumnDefinitions><ColumnDefinition x:Name="PaletteColumn" Width="170"/><ColumnDefinition Width="2*"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
+   <Grid.ColumnDefinitions><ColumnDefinition x:Name="PaletteColumn" Width="170"/><ColumnDefinition/></Grid.ColumnDefinitions>
    <GroupBox x:Name="LocalPalettePanel" Header="Tool Palette">
     <DockPanel><Button DockPanel.Dock="Bottom" x:Name="AddTool" Content="Add tool" Click="AddClick"/>
      <ListBox x:Name="Palette" MouseDoubleClick="PaletteDoubleClick" DisplayMemberPath="Label"/>
     </DockPanel>
    </GroupBox>
-   <GroupBox Grid.Column="1" Header="ToolBlock">
-    <DockPanel>
-     <StackPanel DockPanel.Dock="Bottom">
+   <Grid Grid.Column="1" SizeChanged="WorkAreaResized" x:Name="WorkArea">
+    <Grid.ColumnDefinitions>
+     <ColumnDefinition x:Name="SequenceColumn" Width="204" MinWidth="160" MaxWidth="380"/>
+     <ColumnDefinition Width="4"/>
+     <ColumnDefinition Width="*"/>
+     <ColumnDefinition Width="4"/>
+     <ColumnDefinition x:Name="InspectorColumn" Width="300" MinWidth="230"/>
+    </Grid.ColumnDefinitions>
+    <Grid.RowDefinitions>
+     <RowDefinition Height="*" MinHeight="128"/>
+     <RowDefinition Height="4"/>
+     <RowDefinition Height="0.43*" MinHeight="116"/>
+    </Grid.RowDefinitions>
+    <DockPanel x:Name="SequencePanel" Grid.RowSpan="3" Background="White">
+     <DockPanel DockPanel.Dock="Top" Background="{StaticResource StudioHeader}">
+      <TextBlock DockPanel.Dock="Right" Text="{Binding Items.Count, ElementName=Steps}" Style="{StaticResource StudioSection}"/>
+      <TextBlock Text="TOOL SEQUENCE" Style="{StaticResource StudioSection}"/>
+     </DockPanel>
+     <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Padding="9,7" Background="#E3F1FC" Foreground="#164B71">
+      <TextBlock.Style>
+       <Style TargetType="TextBlock">
+        <Setter Property="Visibility" Value="Collapsed"/>
+        <Style.Triggers>
+         <DataTrigger Binding="{Binding Items.Count, ElementName=Steps}" Value="0">
+          <Setter Property="Text" Value="Double-click a tool in the Tool Palette to start."/>
+          <Setter Property="Visibility" Value="Visible"/>
+         </DataTrigger>
+         <MultiDataTrigger>
+          <MultiDataTrigger.Conditions>
+           <Condition Binding="{Binding Items.Count, ElementName=Steps}" Value="1"/>
+           <Condition Binding="{Binding Items[0].TypeId, ElementName=Steps}" Value="dbi.frame"/>
+          </MultiDataTrigger.Conditions>
+          <Setter Property="Text" Value="Double-click a tool in the Tool Palette, then connect its inputs in Tool setup."/>
+          <Setter Property="Visibility" Value="Visible"/>
+         </MultiDataTrigger>
+         <DataTrigger Binding="{Binding (Grid.Row), ElementName=SequencePanel}" Value="2">
+          <Setter Property="Visibility" Value="Collapsed"/>
+         </DataTrigger>
+        </Style.Triggers>
+       </Style>
+      </TextBlock.Style>
+     </TextBlock>
+     <Expander x:Name="EditCommands" Header="Edit sequence" DockPanel.Dock="Bottom" Margin="2" IsExpanded="True">
+      <StackPanel>
       <DockPanel>
        <Button x:Name="RenameTool" DockPanel.Dock="Right" Content="Rename" Click="RenameClick"/>
        <TextBox x:Name="StepName" AutomationProperties.Name="Tool name" KeyDown="NameKeyDown"/>
       </DockPanel>
-      <WrapPanel>
-       <Button x:Name="CopyTool" Content="Duplicate" Click="DuplicateClick"/>
-       <Button Content="Cut" Command="Cut" CommandTarget="{Binding ElementName=Steps}" ToolTip="Cut tool (Ctrl+X)"/>
-       <Button Content="Copy" Command="Copy" CommandTarget="{Binding ElementName=Steps}" ToolTip="Copy tool (Ctrl+C)"/>
-       <Button Content="Paste" Command="Paste" CommandTarget="{Binding ElementName=Steps}" ToolTip="Paste tool (Ctrl+V)"/>
-       <Button x:Name="MoveToolUp" Content="Move up" Click="MoveTool"/>
-       <Button x:Name="MoveToolDown" Content="Move down" Click="MoveTool"/>
-       <Button x:Name="RemoveTool" Content="Remove" Click="RemoveClick"/>
-      </WrapPanel>
-     </StackPanel>
-     <ListBox x:Name="Steps" AllowDrop="True" PreviewMouseLeftButtonDown="StepPressed" PreviewMouseMove="StepDragged" Drop="StepDropped" SelectionChanged="StepSelected">
+      <UniformGrid Rows="1">
+       <UniformGrid.Resources>
+        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+         <Setter Property="Padding" Value="0,4"/>
+         <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}"/>
+        </Style>
+       </UniformGrid.Resources>
+       <Button x:Name="CopyTool" Content="{x:Static views:FluentIcons.SquareMultiple}" ContentTemplate="{DynamicResource StudioIcon}" ToolTip="Duplicate" Click="DuplicateClick"/>
+       <Button Content="{x:Static views:FluentIcons.Cut}" ContentTemplate="{DynamicResource StudioIcon}" Command="Cut" CommandTarget="{Binding ElementName=Steps}" ToolTip="Cut tool (Ctrl+X)"/>
+       <Button Content="{x:Static views:FluentIcons.Copy}" ContentTemplate="{DynamicResource StudioIcon}" Command="Copy" CommandTarget="{Binding ElementName=Steps}" ToolTip="Copy tool (Ctrl+C)"/>
+       <Button Content="{x:Static views:FluentIcons.ClipboardPaste}" ContentTemplate="{DynamicResource StudioIcon}" Command="Paste" CommandTarget="{Binding ElementName=Steps}" ToolTip="Paste tool (Ctrl+V)"/>
+       <Button x:Name="MoveToolUp" Content="{x:Static views:FluentIcons.ArrowUp}" ContentTemplate="{DynamicResource StudioIcon}" ToolTip="Move up" Click="MoveTool"/>
+       <Button x:Name="MoveToolDown" Content="{x:Static views:FluentIcons.ArrowDown}" ContentTemplate="{DynamicResource StudioIcon}" ToolTip="Move down" Click="MoveTool"/>
+       <Button x:Name="RemoveTool" Content="{x:Static views:FluentIcons.Delete}" ContentTemplate="{DynamicResource StudioIcon}" Foreground="#B42D3E" ToolTip="Remove tool" Click="RemoveClick"/>
+      </UniformGrid>
+      </StackPanel>
+     </Expander>
+     <ListBox x:Name="Steps" AllowDrop="True" Background="White" BorderThickness="0"
+              PreviewMouseLeftButtonDown="StepPressed" PreviewMouseMove="StepDragged" Drop="StepDropped" SelectionChanged="StepSelected">
+      <ListBox.ItemContainerStyle>
+       <Style TargetType="ListBoxItem">
+        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+         <Border x:Name="Row" Padding="2,5" BorderThickness="3,0,0,1" Background="White" BorderBrush="#E0E7EF">
+          <DockPanel>
+           <Grid Margin="4,0,0,0" Width="24">
+            <Grid.RowDefinitions><RowDefinition Height="4"/><RowDefinition Height="22"/><RowDefinition/></Grid.RowDefinitions>
+            <Path Data="M 12,-6 V 2 M 9,-1 L 12,2 L 15,-1" Stroke="#4A8ABB" StrokeThickness="1.5"
+                  Visibility="{Binding Tag.FromPrevious, RelativeSource={RelativeSource TemplatedParent}}"/>
+            <Border Grid.Row="2" Width="1.5" Background="#4A8ABB" Margin="0,0,0,-6"
+                    Visibility="{Binding Tag.ToNext, RelativeSource={RelativeSource TemplatedParent}}"/>
+            <Border Grid.Row="1" Background="#305775">
+            <TextBlock Text="{Binding Tag.Number, RelativeSource={RelativeSource TemplatedParent}}" Foreground="White" FontFamily="Consolas" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+            </Border>
+           </Grid>
+           <ContentPresenter/>
+          </DockPanel>
+         </Border>
+         <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="#F0F6FA"/></Trigger>
+          <Trigger Property="IsSelected" Value="True">
+           <Setter TargetName="Row" Property="Background" Value="#DEEEFC"/>
+           <Setter TargetName="Row" Property="BorderBrush" Value="#147AC1"/>
+          </Trigger>
+         </ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value></Setter>
+       </Style>
+      </ListBox.ItemContainerStyle>
       <ListBox.CommandBindings>
        <CommandBinding Command="Cut" CanExecute="CanTransferTool" Executed="TransferTool"/>
        <CommandBinding Command="Copy" CanExecute="CanTransferTool" Executed="TransferTool"/>
@@ -105,20 +189,17 @@
       <ListBox.ItemsPanel><ItemsPanelTemplate><StackPanel/></ItemsPanelTemplate></ListBox.ItemsPanel>
       <ListBox.ItemTemplate>
        <DataTemplate>
-        <Expander Expanded="PortsExpanded" Loaded="PortContainerLoaded" Unloaded="PortContainerUnloaded" Collapsed="PortContainerClosed" AutomationProperties.Name="{Binding Id}">
+        <Expander Background="Transparent" BorderThickness="0" Expanded="PortsExpanded" Loaded="PortContainerLoaded" Unloaded="PortContainerUnloaded" Collapsed="PortContainerClosed" AutomationProperties.Name="{Binding Id}">
          <Expander.Header>
-          <StackPanel Orientation="Horizontal" ToolTip="{Binding Tag.Status, RelativeSource={RelativeSource AncestorType=Expander}}">
-           <TextBlock Text="{Binding Id}"/>
-           <TextBlock Margin="5,0,0,0" FontSize="11" VerticalAlignment="Center"
-                      Text="{Binding Tag.Outcome, RelativeSource={RelativeSource AncestorType=Expander}}">
-            <TextBlock.Style><Style TargetType="TextBlock">
-             <Setter Property="Foreground" Value="DimGray"/>
-             <Style.Triggers>
-              <Trigger Property="Text" Value="Completed"><Setter Property="Foreground" Value="DarkGreen"/></Trigger>
-              <Trigger Property="Text" Value="Faulted"><Setter Property="Foreground" Value="Firebrick"/></Trigger>
-             </Style.Triggers>
-            </Style></TextBlock.Style>
-           </TextBlock>
+          <StackPanel ToolTip="{Binding Tag.Status, RelativeSource={RelativeSource AncestorType=Expander}}">
+           <StackPanel Orientation="Horizontal">
+            <TextBlock Text="{Binding Id}" FontWeight="SemiBold" MaxWidth="115" TextTrimming="CharacterEllipsis" ToolTip="{Binding Id}"/>
+            <TextBlock Text="{Binding Tag.Elapsed, RelativeSource={RelativeSource AncestorType=Expander}}" Foreground="#526C84" Margin="6,0,0,0" FontSize="11"/>
+            <TextBlock Text="{Binding Tag.VerdictLabel, RelativeSource={RelativeSource AncestorType=Expander}}" Style="{StaticResource OutcomeText}" FontWeight="Bold" Margin="6,0,0,0"/>
+           </StackPanel>
+           <TextBlock Text="{Binding Tag.Outcome, RelativeSource={RelativeSource AncestorType=Expander}}" Style="{StaticResource OutcomeText}" FontSize="11"/>
+           <TextBlock Text="{Binding Tag.Inputs, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" FontSize="11" Foreground="#476785"
+                      MaxWidth="120" TextTrimming="CharacterEllipsis" HorizontalAlignment="Left" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
           </StackPanel>
          </Expander.Header>
          <StackPanel Margin="15,1,2,3"/>
@@ -127,41 +208,53 @@
       </ListBox.ItemTemplate>
      </ListBox>
     </DockPanel>
-   </GroupBox>
-   <TabControl Grid.Column="2">
-    <TabItem x:Name="SetupTab" Header="Tool setup"><ScrollViewer><StackPanel Margin="8">
+    <GridSplitter x:Name="SequenceSplitter" Grid.Column="1" Grid.RowSpan="3" HorizontalAlignment="Stretch"/>
+    <GridSplitter x:Name="InspectorSplitter" Grid.Column="3" Grid.RowSpan="3" HorizontalAlignment="Stretch"/>
+    <TabControl x:Name="Inspector" Grid.Column="4" Grid.RowSpan="3">
+    <TabItem x:Name="SetupTab" Header="Tool setup">
      <DockPanel>
-      <Button x:Name="OpenToolResults" Content="Results window" DockPanel.Dock="Right" Click="OpenResultsClick"/>
-      <Button x:Name="RunToolButton" DockPanel.Dock="Right" Content="Run selected tool" Click="RunToolClick"
-              ToolTip="Run this tool and its connected inputs on the current image"/>
-      <CheckBox x:Name="ElectricMode" Content="Electric mode" DockPanel.Dock="Right" VerticalAlignment="Center"
-                Margin="6,0" ToolTip="Run the selected tool after a parameter changes" Unchecked="ElectricModeOff"/>
-      <TextBlock x:Name="ToolName" FontWeight="SemiBold" VerticalAlignment="Center"/>
-     </DockPanel>
-     <WrapPanel x:Name="ToolSettingsActions">
-      <Button x:Name="LoadToolSettings" Content="Load tool..." Click="LoadToolClick"/>
-      <Button x:Name="SaveToolSettings" Content="Save tool..." Click="SaveToolClick"/>
-      <Button x:Name="ResetTool" Content="Reset tool" Click="ResetToolClick" ToolTip="Restore default parameters and clear this tool's trained template"/>
-     </WrapPanel>
-     <StackPanel x:Name="InputControls" Margin="0,6"/>
+      <StackPanel DockPanel.Dock="Top" Margin="6,4">
+       <TextBlock x:Name="ToolName" Foreground="#224A68" FontSize="{DynamicResource StudioHeadingSize}" FontWeight="SemiBold" Margin="2,2,2,5" TextTrimming="CharacterEllipsis"/>
+       <WrapPanel>
+        <Button x:Name="RunToolButton" Content="Run tool" Click="RunToolClick" Background="{StaticResource StudioAccent}" Foreground="White"
+                ToolTip="Run this tool and its connected inputs on the current image"/>
+        <Button x:Name="OpenToolResults" Content="Results" Click="OpenResultsClick" ToolTip="Open a separate results window"/>
+        <CheckBox x:Name="ElectricMode" Content="Auto run" VerticalAlignment="Center"
+                  Margin="6,0" ToolTip="Run the selected tool after a parameter changes" Unchecked="ElectricModeOff"/>
+       </WrapPanel>
+      </StackPanel>
+      <ScrollViewer x:Name="SetupScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+       <StackPanel Margin="6,0,6,6">
+     <TextBlock x:Name="SetupHint" TextWrapping="Wrap" Background="#E3F1FC" Foreground="#164B71" Padding="8,6" Margin="0,0,0,4"/>
+     <StackPanel x:Name="InputSection">
+     <TextBlock Text="INPUTS" Style="{StaticResource StudioSection}"/>
+     <TextBlock x:Name="InputSummary" TextWrapping="Wrap" Foreground="#486377" Margin="3,6"/>
+     <Grid x:Name="InputControls" Margin="0,3"/>
      <TextBlock x:Name="FixtureDistanceHint" Visibility="Collapsed" TextWrapping="Wrap" Margin="0,0,0,6"
                 Text="Both points must use the same image and fixture transform. Connect that pose to display the measured line."/>
      <StackPanel x:Name="BlockInputBinding" Visibility="Collapsed" Margin="0,4">
       <TextBlock x:Name="BlockInputSource" TextWrapping="Wrap" AutomationProperties.Name="ToolBlock input source"/>
       <Button x:Name="DisconnectInput" Content="Use default value" Click="DisconnectBlockInput" HorizontalAlignment="Left" Margin="0,4,0,0"/>
      </StackPanel>
+     </StackPanel>
      <Button x:Name="TemplateButton" Content="Load locator template..." Click="ChooseTemplate" HorizontalAlignment="Left"/>
      <StackPanel x:Name="SettingsPanel">
-      <StackPanel x:Name="Fields"/>
+      <TextBlock Text="PARAMETERS" Style="{StaticResource StudioSection}" Margin="0,4,0,2"/>
       <Button x:Name="DrawPolygon" Content="Draw polygon on image..." Click="StartPolygon" HorizontalAlignment="Left"/>
       <Button x:Name="DrawSearchRegion" Content="Draw search region on image..." Click="StartSearchRegion" HorizontalAlignment="Left"/>
       <Button x:Name="PickPosePoint" Content="Pick point on image..." Click="StartPosePointPick" HorizontalAlignment="Left"/>
-      <Button x:Name="DrawRegion" Content="Draw region on image..." Click="StartRegion" Margin="0,8" HorizontalAlignment="Left"/>
+      <Button x:Name="DrawRegion" Content="Draw region on image..." Click="StartRegion" Margin="0,3" HorizontalAlignment="Left"/>
+      <Grid x:Name="Fields" Margin="0,3"/>
+      <WrapPanel x:Name="ToolSettingsActions" Margin="0,4">
+       <Button x:Name="LoadToolSettings" Content="Load tool..." Click="LoadToolClick"/>
+       <Button x:Name="SaveToolSettings" Content="Save tool..." Click="SaveToolClick"/>
+       <Button x:Name="ResetTool" Content="Reset tool" Click="ResetToolClick" ToolTip="Restore default parameters and clear this tool's trained template"/>
+      </WrapPanel>
       <Expander Header="Advanced parameters (JSON)">
       <TextBox x:Name="Settings" AcceptsReturn="True" TextWrapping="Wrap" FontFamily="Consolas" TextChanged="SettingsChanged"/>
       </Expander>
      </StackPanel>
-    </StackPanel></ScrollViewer></TabItem>
+    </StackPanel></ScrollViewer></DockPanel></TabItem>
     <TabItem x:Name="OutputsTab" Header="Outputs">
      <DockPanel Margin="6">
       <StackPanel DockPanel.Dock="Top">
@@ -179,17 +272,103 @@
       </GridView></ListView.View></ListView>
      </DockPanel>
     </TabItem>
-    <TabItem Header="Last run">
-     <ListView x:Name="Records" AutomationProperties.Name="ToolBlock run records">
+    </TabControl>
+    <TabControl x:Name="ImagePanel" Grid.Column="2">
+     <TabControl.Style>
+      <Style TargetType="TabControl" BasedOn="{StaticResource {x:Type TabControl}}">
+       <Style.Triggers>
+        <DataTrigger Binding="{Binding Visibility, ElementName=CalibratedTab}" Value="Collapsed">
+         <Setter Property="Tag" Value="SingleView"/>
+        </DataTrigger>
+       </Style.Triggers>
+      </Style>
+     </TabControl.Style>
+    <TabItem x:Name="ImageTab" IsSelected="True" Header="Image">
+     <Grid Background="#111A23">
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+      <StackPanel>
+      <TextBlock x:Name="FixtureReadout" Visibility="Collapsed" Foreground="#D3E2ED" Background="#22394E" Padding="6,3"
+                 TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
+      <WrapPanel x:Name="BlobGraphics" Visibility="Collapsed" Background="{DynamicResource {x:Static SystemColors.ControlBrushKey}}">
+       <CheckBox x:Name="ShowBlobBoundary" Content="Boundary" IsChecked="True" Click="BlobGraphicsChanged" Margin="4"/>
+       <CheckBox x:Name="ShowBlobBox" Content="Image bounding box" Click="BlobGraphicsChanged" Margin="4"/>
+       <CheckBox x:Name="ShowPrincipalBox" Content="Principal bounding box" Click="BlobGraphicsChanged" Margin="4"/>
+       <CheckBox x:Name="ShowBlobCenter" Content="Center of mass" Click="BlobGraphicsChanged" Margin="4"/>
+      </WrapPanel>
+      </StackPanel>
+      <views:ImageViewport x:Name="ImageViewer" Grid.Row="1"/>
+      <Button Grid.Row="1" Content="Add inspection images..." Tag="{x:Static views:FluentIcons.Image}" ContentTemplate="{StaticResource StudioLabeledIcon}" Click="ChooseImage" Padding="12,6"
+              Background="{StaticResource StudioAccent}" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center">
+       <Button.Style><Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <Setter Property="Visibility" Value="Collapsed"/>
+        <Style.Triggers>
+         <MultiDataTrigger>
+          <MultiDataTrigger.Conditions>
+           <Condition Binding="{Binding Source, ElementName=Preview}" Value="{x:Null}"/>
+           <Condition Binding="{Binding SelectedItem, ElementName=SourceSet}" Value="{x:Null}"/>
+          </MultiDataTrigger.Conditions>
+          <Setter Property="Visibility" Value="Visible"/>
+         </MultiDataTrigger>
+        </Style.Triggers>
+       </Style></Button.Style>
+      </Button>
+      <ComboBox x:Name="ImageRecords" AutomationProperties.Name="Image record" DisplayMemberPath="Label"
+                SelectionChanged="ImageRecordChanged" Margin="0"/>
+       <Canvas x:Name="Surface" Width="1" Height="1" ClipToBounds="True" Background="Transparent"
+               Focusable="True" PreviewKeyDown="RegionKeyDown" MouseLeftButtonDown="BeginRegion" MouseMove="MoveRegion" MouseLeftButtonUp="EndRegion" LostMouseCapture="ReleaseRegion">
+        <Image x:Name="Preview" Stretch="Fill"/>
+        <Rectangle x:Name="RecordBackground" Fill="Black" Width="{Binding Width, ElementName=Surface}" Height="{Binding Height, ElementName=Surface}" Visibility="Collapsed" IsHitTestVisible="False"/>
+        <Image x:Name="RecordImageLayer" Stretch="Fill" RenderOptions.BitmapScalingMode="NearestNeighbor" IsHitTestVisible="False"/>
+        <Rectangle x:Name="SearchRegionOutline" Visibility="Collapsed" Stroke="Orange" StrokeThickness="1" StrokeDashArray="4 2" IsHitTestVisible="False" AutomationProperties.Name="Locator search region"/>
+        <Rectangle x:Name="Outline" Visibility="Collapsed" Stroke="DeepSkyBlue" StrokeThickness="1" Fill="#2200BFFF" IsHitTestVisible="False"/>
+        <Polygon x:Name="PolygonOutline" Visibility="Collapsed" Stroke="DeepSkyBlue" StrokeThickness="1" Fill="#2200BFFF" IsHitTestVisible="False"/>
+        <Path x:Name="BlobContours" Stroke="Lime" StrokeThickness="1" IsHitTestVisible="False"/>
+        <Path x:Name="BlobBoxes" Stroke="DeepSkyBlue" StrokeThickness="1" IsHitTestVisible="False"/>
+        <Path x:Name="PrincipalBoxes" Stroke="Orange" StrokeThickness="1" IsHitTestVisible="False"/>
+        <Path x:Name="BlobCenters" Stroke="Magenta" StrokeThickness="1" IsHitTestVisible="False"/>
+        <Path x:Name="SelectedContour" Stroke="Gold" StrokeThickness="2" IsHitTestVisible="False"/>
+        <Canvas x:Name="SelectedPoint" Visibility="Collapsed" IsHitTestVisible="False" AutomationProperties.Name="Selected point">
+         <Path Data="M -7,0 L 7,0 M 0,-7 L 0,7" Stroke="Magenta" StrokeThickness="1.5"/>
+         <Ellipse Canvas.Left="-3" Canvas.Top="-3" Width="6" Height="6" Stroke="Magenta" StrokeThickness="1"/>
+        </Canvas>
+        <Canvas x:Name="CalibrationMarks" IsHitTestVisible="False"/>
+        <Canvas x:Name="FixtureAxes" Visibility="Collapsed" IsHitTestVisible="False" AutomationProperties.Name="Fixture coordinate axes">
+          <Path Data="M 0,0 L 18,0 M 14,-2 L 18,0 L 14,2" Stroke="OrangeRed" StrokeThickness="1.4"/>
+          <TextBlock Canvas.Left="19" Canvas.Top="-6" Foreground="OrangeRed" FontSize="9" Text="X"/>
+          <Path Data="M 0,0 L 0,18 M -2,14 L 0,18 L 2,14" Stroke="LimeGreen" StrokeThickness="1.4"/>
+          <TextBlock Canvas.Left="-3" Canvas.Top="19" Foreground="LimeGreen" FontSize="9" Text="Y"/>
+        </Canvas>
+        <Line x:Name="EdgePair" Stroke="Gold" StrokeThickness="1" Visibility="Collapsed" IsHitTestVisible="False"/>
+       </Canvas>
+     </Grid>
+    </TabItem>
+    <TabItem x:Name="CalibratedTab" Header="Calibrated image" Visibility="Collapsed">
+     <DockPanel>
+      <DockPanel DockPanel.Dock="Bottom" Margin="4">
+       <Button Content="Save image..." Click="SaveCalibratedImage" DockPanel.Dock="Right"/>
+       <TextBlock x:Name="CalibratedScale" VerticalAlignment="Center" TextWrapping="Wrap"/>
+      </DockPanel>
+      <Border Background="#202A36"><Image x:Name="CalibratedPixels" Stretch="Uniform"/></Border>
+     </DockPanel>
+    </TabItem>
+    </TabControl>
+    <GridSplitter x:Name="ResultsSplitter" Grid.Column="2" Grid.Row="1" VerticalAlignment="Stretch" HorizontalAlignment="Stretch" ResizeDirection="Rows"/>
+    <TabControl x:Name="Diagnostics" Grid.Column="2" Grid.Row="2">
+    <TabItem x:Name="LastRunTab" Header="Last run">
+     <ListView x:Name="Records" SelectionChanged="RecordSelected" AutomationProperties.Name="ToolBlock run records">
       <ListView.View><GridView>
-       <GridViewColumn Header="Step" DisplayMemberBinding="{Binding Step}"/>
-       <GridViewColumn Header="Status" DisplayMemberBinding="{Binding Status}"/>
-       <GridViewColumn Header="ms" DisplayMemberBinding="{Binding Time}"/>
-       <GridViewColumn Header="Result" DisplayMemberBinding="{Binding Detail}"/>
+       <GridViewColumn Header="Step" Width="94" DisplayMemberBinding="{Binding Step}"/>
+       <GridViewColumn Header="Status" Width="86">
+        <GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Status}" Style="{StaticResource OutcomeText}"/></DataTemplate></GridViewColumn.CellTemplate>
+       </GridViewColumn>
+       <GridViewColumn Header="ms" Width="60" DisplayMemberBinding="{Binding Time}"/>
+       <GridViewColumn Header="Result" Width="480">
+        <GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Detail}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Detail}"/></DataTemplate></GridViewColumn.CellTemplate>
+       </GridViewColumn>
       </GridView></ListView.View>
      </ListView>
     </TabItem>
-    <TabItem x:Name="BlobTab" Header="Blob results" Visibility="Collapsed">
+    <TabItem x:Name="BlobTab" Header="Blobs" Visibility="Collapsed">
      <DockPanel>
       <CheckBox x:Name="IncludeHoles" DockPanel.Dock="Top" Content="Show holes" Margin="4" Click="BlobFilterChanged"/>
       <CheckBox x:Name="IncludeExcludedBlobs" DockPanel.Dock="Top" Content="Include blobs excluded by area" Margin="4" Click="BlobFilterChanged"/>
@@ -210,7 +389,7 @@
       </ListView>
      </DockPanel>
     </TabItem>
-    <TabItem x:Name="HistogramTab" Header="Histogram data" Visibility="Collapsed">
+    <TabItem x:Name="HistogramTab" Header="Histogram" Visibility="Collapsed">
      <DockPanel>
       <StackPanel DockPanel.Dock="Top">
        <WrapPanel Margin="4">
@@ -272,68 +451,21 @@
       </ListView>
      </StackPanel></ScrollViewer>
     </TabItem>
-    <TabItem Header="Image set results">
+    <TabItem Header="Image set">
      <ListView x:Name="SetResults" MouseDoubleClick="ReviewImage" KeyDown="ReviewImageKeyDown" AutomationProperties.Name="Image set results">
       <ListView.View><GridView>
        <GridViewColumn Header="Image" DisplayMemberBinding="{Binding FileName}"/>
-       <GridViewColumn Header="Status" DisplayMemberBinding="{Binding Status}"/>
-       <GridViewColumn Header="Result" DisplayMemberBinding="{Binding Detail}"/>
+       <GridViewColumn Header="Status" Width="86">
+        <GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Status}" Style="{StaticResource OutcomeText}"/></DataTemplate></GridViewColumn.CellTemplate>
+       </GridViewColumn>
+       <GridViewColumn Header="Result" Width="480">
+        <GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Detail}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Detail}"/></DataTemplate></GridViewColumn.CellTemplate>
+       </GridViewColumn>
       </GridView></ListView.View>
      </ListView>
     </TabItem>
-    <TabItem x:Name="CalibratedTab" Header="Calibrated image" Visibility="Collapsed">
-     <DockPanel>
-      <DockPanel DockPanel.Dock="Bottom" Margin="4">
-       <Button Content="Save image..." Click="SaveCalibratedImage" DockPanel.Dock="Right"/>
-       <TextBlock x:Name="CalibratedScale" VerticalAlignment="Center" TextWrapping="Wrap"/>
-      </DockPanel>
-      <Border Background="#202A36"><Image x:Name="CalibratedPixels" Stretch="Uniform"/></Border>
-     </DockPanel>
-    </TabItem>
-    <TabItem x:Name="ImageTab" Header="Image">
-     <Grid Background="#202A36">
-      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
-      <StackPanel>
-      <ComboBox x:Name="ImageRecords" AutomationProperties.Name="Image record" DisplayMemberPath="Label"
-                SelectionChanged="ImageRecordChanged" Margin="2"/>
-      <TextBlock x:Name="FixtureReadout" Visibility="Collapsed" Foreground="White" Margin="5,1,5,3" TextWrapping="Wrap"/>
-      <WrapPanel x:Name="BlobGraphics" Visibility="Collapsed" Background="{DynamicResource {x:Static SystemColors.ControlBrushKey}}">
-       <CheckBox x:Name="ShowBlobBoundary" Content="Boundary" IsChecked="True" Click="BlobGraphicsChanged" Margin="4"/>
-       <CheckBox x:Name="ShowBlobBox" Content="Image bounding box" Click="BlobGraphicsChanged" Margin="4"/>
-       <CheckBox x:Name="ShowPrincipalBox" Content="Principal bounding box" Click="BlobGraphicsChanged" Margin="4"/>
-       <CheckBox x:Name="ShowBlobCenter" Content="Center of mass" Click="BlobGraphicsChanged" Margin="4"/>
-      </WrapPanel>
-      </StackPanel>
-      <views:ImageViewport x:Name="ImageViewer" Grid.Row="1"/>
-       <Canvas x:Name="Surface" Width="1" Height="1" ClipToBounds="True" Background="Transparent"
-               Focusable="True" PreviewKeyDown="RegionKeyDown" MouseLeftButtonDown="BeginRegion" MouseMove="MoveRegion" MouseLeftButtonUp="EndRegion" LostMouseCapture="ReleaseRegion">
-        <Image x:Name="Preview" Stretch="Fill"/>
-        <Rectangle x:Name="RecordBackground" Fill="Black" Width="{Binding Width, ElementName=Surface}" Height="{Binding Height, ElementName=Surface}" Visibility="Collapsed" IsHitTestVisible="False"/>
-        <Image x:Name="RecordImageLayer" Stretch="Fill" RenderOptions.BitmapScalingMode="NearestNeighbor" IsHitTestVisible="False"/>
-        <Rectangle x:Name="SearchRegionOutline" Visibility="Collapsed" Stroke="Orange" StrokeThickness="1" StrokeDashArray="4 2" IsHitTestVisible="False" AutomationProperties.Name="Locator search region"/>
-        <Rectangle x:Name="Outline" Visibility="Collapsed" Stroke="DeepSkyBlue" StrokeThickness="1" Fill="#2200BFFF" IsHitTestVisible="False"/>
-        <Polygon x:Name="PolygonOutline" Visibility="Collapsed" Stroke="DeepSkyBlue" StrokeThickness="1" Fill="#2200BFFF" IsHitTestVisible="False"/>
-        <Path x:Name="BlobContours" Stroke="Lime" StrokeThickness="1" IsHitTestVisible="False"/>
-        <Path x:Name="BlobBoxes" Stroke="DeepSkyBlue" StrokeThickness="1" IsHitTestVisible="False"/>
-        <Path x:Name="PrincipalBoxes" Stroke="Orange" StrokeThickness="1" IsHitTestVisible="False"/>
-        <Path x:Name="BlobCenters" Stroke="Magenta" StrokeThickness="1" IsHitTestVisible="False"/>
-        <Path x:Name="SelectedContour" Stroke="Gold" StrokeThickness="2" IsHitTestVisible="False"/>
-        <Canvas x:Name="SelectedPoint" Visibility="Collapsed" IsHitTestVisible="False" AutomationProperties.Name="Selected point">
-         <Path Data="M -7,0 L 7,0 M 0,-7 L 0,7" Stroke="Magenta" StrokeThickness="1.5"/>
-         <Ellipse Canvas.Left="-3" Canvas.Top="-3" Width="6" Height="6" Stroke="Magenta" StrokeThickness="1"/>
-        </Canvas>
-        <Canvas x:Name="CalibrationMarks" IsHitTestVisible="False"/>
-        <Canvas x:Name="FixtureAxes" Visibility="Collapsed" IsHitTestVisible="False" AutomationProperties.Name="Fixture coordinate axes">
-          <Path Data="M 0,0 L 18,0 M 14,-2 L 18,0 L 14,2" Stroke="OrangeRed" StrokeThickness="1.4"/>
-          <TextBlock Canvas.Left="19" Canvas.Top="-6" Foreground="OrangeRed" FontSize="9" Text="X"/>
-          <Path Data="M 0,0 L 0,18 M -2,14 L 0,18 L 2,14" Stroke="LimeGreen" StrokeThickness="1.4"/>
-          <TextBlock Canvas.Left="-3" Canvas.Top="19" Foreground="LimeGreen" FontSize="9" Text="Y"/>
-        </Canvas>
-        <Line x:Name="EdgePair" Stroke="Gold" StrokeThickness="1" Visibility="Collapsed" IsHitTestVisible="False"/>
-       </Canvas>
-     </Grid>
-    </TabItem>
-   </TabControl>
+    </TabControl>
+   </Grid>
   </Grid>
  </DockPanel>
  </DockPanel>
