@@ -217,24 +217,30 @@ public sealed class CaliperInspection
         public async Task<IReadOnlyDictionary<string,object?>> ExecuteAsync(RecipeNode node, IReadOnlyDictionary<string,object?> inputs,
             GraphToolContext context, CancellationToken token)
         {
-            using var template = Cv2.ImDecode(context.GetAsset(node.Id + "/template.png"), ImreadModes.Grayscale);
             var settings = Settings<LocatorSettings>(node);
-            var frame = (Frame)inputs["frame"]!;
-            using var gray = new Mat();
-            if (frame.Pixels8.Channels() == 1) frame.Pixels8.CopyTo(gray);
-            else Cv2.CvtColor(frame.Pixels8,gray,ColorConversionCodes.BGR2GRAY);
-            var bounds = settings.UseSearchRegion ? new Rect(settings.SearchX,settings.SearchY,settings.SearchWidth,settings.SearchHeight)
-                : new Rect(0,0,gray.Width,gray.Height);
-            if (bounds.X < 0 || bounds.Y < 0 || bounds.Width <= 0 || bounds.Height <= 0 ||
-                (long)bounds.X + bounds.Width > gray.Width || (long)bounds.Y + bounds.Height > gray.Height)
-                throw new InvalidRegionException("Locator search region must be inside the image.");
-            using var search = new Mat(gray,bounds);
-            var match = await Task.Run(() => RotatedPatternSearch.Find(search,template,settings.AngleLimit,settings.AngleStep,
-                settings.MinScalePercent,settings.MaxScalePercent,settings.ScaleStepPercent,token),token);
+            var match = await MatchPatternAsync((Frame)inputs["frame"]!,context.GetAsset(node.Id + "/template.png"),settings,token);
             if (match.Score < settings.Threshold)
                 throw new InvalidDataException($"No match found above threshold ({match.Score:F3} < {settings.Threshold:F3})");
-            return new Dictionary<string,object?> { ["pose"] = match.Pose with { X = match.Pose.X + bounds.X, Y = match.Pose.Y + bounds.Y }, ["score"] = match.Score };
+            return new Dictionary<string,object?> { ["pose"] = match.Pose, ["score"] = match.Score };
         }
+    }
+
+    public static async Task<(Pose2D Pose,double Score)> MatchPatternAsync(Frame frame,byte[] templateBytes,
+        LocatorSettings settings,CancellationToken token)
+    {
+        using var template = Cv2.ImDecode(templateBytes, ImreadModes.Grayscale);
+        using var gray = new Mat();
+        if (frame.Pixels8.Channels() == 1) frame.Pixels8.CopyTo(gray);
+        else Cv2.CvtColor(frame.Pixels8,gray,ColorConversionCodes.BGR2GRAY);
+        var bounds = settings.UseSearchRegion ? new Rect(settings.SearchX,settings.SearchY,settings.SearchWidth,settings.SearchHeight)
+            : new Rect(0,0,gray.Width,gray.Height);
+        if (bounds.X < 0 || bounds.Y < 0 || bounds.Width <= 0 || bounds.Height <= 0 ||
+            (long)bounds.X + bounds.Width > gray.Width || (long)bounds.Y + bounds.Height > gray.Height)
+            throw new InvalidRegionException("Locator search region must be inside the image.");
+        using var search = new Mat(gray,bounds);
+        var match = await Task.Run(() => RotatedPatternSearch.Find(search,template,settings.AngleLimit,settings.AngleStep,
+            settings.MinScalePercent,settings.MaxScalePercent,settings.ScaleStepPercent,token),token);
+        return (match.Pose with { X = match.Pose.X + bounds.X, Y = match.Pose.Y + bounds.Y },match.Score);
     }
 
     private sealed class Measure(bool single = false) : IGraphTool

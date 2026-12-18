@@ -23,7 +23,7 @@ public sealed record BlobMeasurement(int Index, int Id, int Area, double CenterX
 public sealed class LegacyBlobGraphTool(Func<IVisionTool> factory) : IGraphTool
 {
     public static void Register(ToolRegistry registry, Func<IVisionTool> factory) =>
-        registry.Register(new ToolDescriptor("dbi.blob", "1", new[] { new PortDescriptor("frame", PortType.Frame) }, new[] { new PortDescriptor("count", PortType.Number), new PortDescriptor("threshold",PortType.Number,Required:false), new PortDescriptor("contours", PortType.Contours), new PortDescriptor("measurements", PortType.BlobMeasurements, Required:false), new PortDescriptor("excluded", PortType.BlobMeasurements, Required:false), new PortDescriptor("holes", PortType.BlobMeasurements, Required:false), new PortDescriptor("blobImage",PortType.BlobImage,Required:false), new PortDescriptor("blobImageUnfiltered",PortType.BlobImage,Required:false) }), () => new LegacyBlobGraphTool(factory));
+        registry.Register(new ToolDescriptor("dbi.blob", "1", new[] { new PortDescriptor("frame", PortType.Frame) }, new[] { new PortDescriptor("count", PortType.Number), new PortDescriptor("taughtArea",PortType.Number,Required:false), new PortDescriptor("verdict",PortType.Verdict,Required:false), new PortDescriptor("threshold",PortType.Number,Required:false), new PortDescriptor("contours", PortType.Contours), new PortDescriptor("measurements", PortType.BlobMeasurements, Required:false), new PortDescriptor("excluded", PortType.BlobMeasurements, Required:false), new PortDescriptor("holes", PortType.BlobMeasurements, Required:false), new PortDescriptor("blobImage",PortType.BlobImage,Required:false), new PortDescriptor("blobImageUnfiltered",PortType.BlobImage,Required:false) }), () => new LegacyBlobGraphTool(factory));
 
     public async Task<IReadOnlyDictionary<string, object?>> ExecuteAsync(RecipeNode node, IReadOnlyDictionary<string, object?> inputs, CancellationToken cancellationToken)
     {
@@ -99,6 +99,15 @@ public sealed class LegacyBlobGraphTool(Func<IVisionTool> factory) : IGraphTool
                 }
                 int excludedCount = result.ExcludedBlobContours?.Count ?? 0;
                 outputs["holes"] = MeasureHoles(binary,offset,firstId + excludedCount,blobs.Count + excludedCount,frame.ImageId,cancellationToken);
+            }
+            if (node.Parameters is {} data && data.TryGetProperty("AreaRule",out var ruleJson))
+            {
+                var rule = ruleJson.Deserialize<BlobAreaRule>() ?? throw new InvalidDataException("Invalid area rule.");
+                var sample = BlobAreaRule.Measure(frame,parameters,outputs);
+                outputs["taughtArea"] = sample.Area;
+                outputs["verdict"] = frame.Width == rule.Width && frame.Height == rule.Height &&
+                    rule.SettingsHash == BlobAreaRule.Fingerprint(parameters)
+                    ? rule.Decide(sample) : Verdict.Undetermined;
             }
             return outputs;
         }

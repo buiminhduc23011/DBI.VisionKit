@@ -63,3 +63,7 @@ Select **Preview flange demo** to see the synthetic flange. The preview runs the
 | Escape | Cancel region selection |
 
 The screenshots are WPF renders from this build with the synthetic sample. Timings are examples from individual runs. Layout checks used a compact window and off-screen 1920 x 1080 and 3840 x 2160 content areas. Hardware acquisition, physical display transitions, and behavior on an installed vendor workstation remain unverified.
+
+## Image teaching
+
+See [Teach OK / NG and Auto Tune](image-teaching-and-autotuning.md) for a three-image walkthrough, validation, undo and camera setup.

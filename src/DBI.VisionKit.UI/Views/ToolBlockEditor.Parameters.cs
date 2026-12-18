@@ -40,7 +40,7 @@ public partial class ToolBlockEditor
         DrawSearchRegion.Visibility = node?.TypeId == "dbi.locate" ? Visibility.Visible : Visibility.Collapsed;
         PickPosePoint.Visibility = node?.TypeId == "dbi.pose.point" ? Visibility.Visible : Visibility.Collapsed;
         DrawRegion.Content = node?.TypeId == "dbi.image.colorrange" ? "Sample color from image..." : node?.TypeId == "dbi.histogram" ? "Draw rectangle on image..." : "Draw region on image...";
-        DrawRegion.Visibility = node?.TypeId is "dbi.histogram" or "dbi.blob" or "dbi.ocr" or "dbi.barcode" or "dbi.locate" or "dbi.caliper.center" or "dbi.caliper.edge" or "dbi.image.colorrange"
+        DrawRegion.Visibility = node?.TypeId is "dbi.appearance" or "dbi.histogram" or "dbi.blob" or "dbi.ocr" or "dbi.barcode" or "dbi.locate" or "dbi.caliper.center" or "dbi.caliper.edge" or "dbi.image.colorrange"
             ? Visibility.Visible : Visibility.Collapsed;
         if (node == null || node.TypeId is "dbi.frame" or "dbi.distance.calibrated" or "dbi.distance.pixel" or "dbi.distance.fixture") return;
         JsonObject data;
@@ -331,7 +331,16 @@ public partial class ToolBlockEditor
                     Fields.Children.Add(polarity);
                     polarity.SelectionChanged += (_,_) => { data["ThresholdType"] = polarity.SelectedIndex; Commit(); };
                 }
-                if (node.TypeId is not ("dbi.histogram" or "dbi.blob")) Field("BlurKernelSize","Blur kernel (px)",5);
+                if (node.TypeId == "dbi.appearance")
+                {
+                    Field("NoiseMargin","Intensity margin (0 to 254)",15);
+                    Field("DefectCells","Reject at changed cells (1 to 4096)",8);
+                    var aligned = new CheckBox { Content = "Region uses fixture coordinates",
+                        IsChecked = bool.TryParse(data["RegionInFixture"]?.ToString(),out var useFixture) && useFixture };
+                    Fields.Children.Add(aligned);
+                    aligned.Click += (_,_) => { data["RegionInFixture"] = aligned.IsChecked == true; Commit(); };
+                }
+                if (node.TypeId is not ("dbi.appearance" or "dbi.histogram" or "dbi.blob")) Field("BlurKernelSize","Blur kernel (px)",5);
                 if (node.TypeId == "dbi.blob")
                 {
                     bool Enabled(string key) => bool.TryParse(data[key]?.ToString(),out var value) && value;
@@ -756,7 +765,7 @@ public partial class ToolBlockEditor
         ImageRecords.SelectedItem = SelectedStep;
         ImageTab.IsSelected = true;
         DrawRunRegion(null);
-        if (Steps.SelectedItem is RecipeNode { TypeId: "dbi.image.colorrange" or "dbi.locate" or "dbi.histogram" or "dbi.blob" or "dbi.ocr" or "dbi.barcode" or "dbi.caliper.center" or "dbi.caliper.edge" or "dbi.pose.point" } colorNode)
+        if (Steps.SelectedItem is RecipeNode { TypeId: "dbi.image.colorrange" or "dbi.locate" or "dbi.appearance" or "dbi.histogram" or "dbi.blob" or "dbi.ocr" or "dbi.barcode" or "dbi.caliper.center" or "dbi.caliper.edge" or "dbi.pose.point" } colorNode)
         {
             System.Windows.Media.Imaging.BitmapSource sample;
             try { sample = colorNode.TypeId == "dbi.pose.point" ? PosePointTeachingImage(colorNode) : TeachingInputImage(colorNode); }
@@ -949,9 +958,9 @@ public partial class ToolBlockEditor
                 data["Roi"] = JsonSerializer.SerializeToNode(Region.Rectangle("scan",box.X-settings.ReferenceX,box.Y-settings.ReferenceY,
                     box.Width,box.Height) with { Space = CoordinateSpace.Part });
                 break;
-            case "dbi.histogram" or "dbi.blob" or "dbi.ocr" or "dbi.barcode":
+            case "dbi.appearance" or "dbi.histogram" or "dbi.blob" or "dbi.ocr" or "dbi.barcode":
                 if (node.TypeId == "dbi.histogram") data.Remove("PolygonRegion");
-                if (node.TypeId is "dbi.ocr" or "dbi.barcode" && data["RegionInFixture"]?.GetValue<bool>() == true)
+                if (node.TypeId is "dbi.appearance" or "dbi.ocr" or "dbi.barcode" && data["RegionInFixture"]?.GetValue<bool>() == true)
                 {
                     var fixturePose = ReaderFixturePose(node) ?? throw new InvalidDataException("Run the connected image tool before drawing its region.");
                     var partOrigin = fixturePose.ToPart(new(box.X,box.Y));

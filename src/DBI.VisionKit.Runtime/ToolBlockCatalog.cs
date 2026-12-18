@@ -54,6 +54,7 @@ public static class ToolBlockCatalog
         registry.Register(new("dbi.fixture","1",[new("frame",PortType.Frame),new("pose",PortType.Pose2D)],
             [new("outputImage",PortType.Frame)]),() => new Fixture());
         CaliperInspection.RegisterTools(registry);
+        AppearanceTool.Register(registry);
         PlanarCalibration.Register(registry);
         HistogramTool.Register(registry);
         ThresholdImageTool.Register(registry);

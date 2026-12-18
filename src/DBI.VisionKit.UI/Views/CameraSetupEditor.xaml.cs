@@ -365,6 +365,35 @@ public partial class CameraSetupEditor : System.Windows.Controls.UserControl
         catch (InvalidDataException ex) { Status.Text = ex.Message; }
     }
 
+    private async void TuneImaging(object sender,RoutedEventArgs e) => await Run(async () =>
+    {
+        var profile = ReadProfile();
+        if (profile.TriggerSource != null || profile.SoftwareTrigger || profile.Region != null ||
+            profile.BlackLevel != null || profile.PacketSize != null)
+            throw new InvalidDataException("Use camera defaults for trigger, acquisition region, packet size and black level while tuning.");
+        using var stop = new CancellationTokenSource();
+        acquisition = stop;
+        StopCapture.Visibility = Visibility.Visible;
+        Status.Text = "Keep the target still. Testing exposure and gain...";
+        try
+        {
+            var result = await Task.Run(() => GigECapture.TuneImaging(profile,stop.Token),stop.Token);
+            stop.Token.ThrowIfCancellationRequested();
+            Preview.Source = result.Image;
+            Save.IsEnabled = true;
+            ManualExposure.IsChecked = true;
+            ExposureTime.Text = result.Exposure.ToString();
+            if (result.Gain is double gain)
+            {
+                ManualContrast.IsChecked = true;
+                Contrast.Text = gain.ToString();
+            }
+            Status.Text = $"Suggested exposure {result.Exposure:G5} ms, gain {result.Gain?.ToString("G5") ?? "unchanged"}. Original camera levels restored. Acquire to test or add this source to keep the suggestion.";
+        }
+        catch (OperationCanceledException) { Status.Text = "Tuning cancelled."; }
+        finally { acquisition = null; StopCapture.Visibility = Visibility.Collapsed; }
+    });
+
     private async void Grab(object sender,RoutedEventArgs e) => await Run(async () =>
     {
         var profile = ReadProfile();

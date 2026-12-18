@@ -11,7 +11,7 @@ public partial class ToolBlockEditor
         public string Group => TypeId switch
         {
             "dbi.frame" or "dbi.input.number" or "dbi.input.text" or "dbi.input.pose" => "Inputs",
-            "dbi.blob" or "dbi.histogram" or "dbi.blob.point" => "Analysis",
+            "dbi.appearance" or "dbi.blob" or "dbi.histogram" or "dbi.blob.point" => "Analysis",
             "dbi.locate" or "dbi.fixture" or "dbi.pose.offset" or "dbi.pose.point" or "dbi.calibration.planar" => "Location & calibration",
             "dbi.ocr" or "dbi.barcode" => "Identification",
             "dbi.image.threshold" or "dbi.image.smooth" or "dbi.image.morphology" or "dbi.image.channel" or "dbi.image.colorrange" => "Image processing",
@@ -31,6 +31,7 @@ public partial class ToolBlockEditor
             "dbi.ocr" => FluentIcons.ScanText,
             "dbi.barcode" => FluentIcons.BarcodeScanner,
             "dbi.histogram" => FluentIcons.DataHistogram,
+            "dbi.appearance" => FluentIcons.Eye,
             _ => Group switch
             {
                 "Inputs" => FluentIcons.ArrowEnter,

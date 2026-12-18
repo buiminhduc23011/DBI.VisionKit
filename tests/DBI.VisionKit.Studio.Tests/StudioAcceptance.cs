@@ -1860,6 +1860,44 @@ public class StudioAcceptance
         Assert.Throws<InvalidDataException>(() => editor.TeachRegion(new Rect(38,30,44,10)));
     });
 
+    [Fact]
+    public Task TeachingDialogLabelsImagesAndRestoresSettings() => OnDesktop(async () =>
+    {
+        var editor = new ToolBlockEditor();
+        editor.ConfigureInspection(ToolBlockEditor.InspectionTasks.Single(t => t.TypeId == "dbi.blob"));
+        var recipe = editor.CaptureSession().Recipe;
+        var dialog = new TeachingWindow(new InspectionTuner(recipe,"blob"),
+            [ImagePath("reference"),ImagePath("wide"),ImagePath("shifted")]) { ShowInTaskbar = false, ShowActivated = false };
+        static async Task WaitFor(Func<bool> ready)
+        {
+            for (int i = 0; i < 500 && !ready(); i++) await Task.Delay(20);
+            Assert.True(ready());
+        }
+        try
+        {
+            dialog.Show();
+            await WaitFor(() => dialog.Table.Items.Count == 3);
+            var rows = dialog.Table.Items.Cast<TeachingRow>().ToArray();
+            rows[0].Label = rows[2].Label = "OK";
+            rows[1].Label = "NG";
+            rows[2].Validation = true;
+            dialog.TuneButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await WaitFor(() => dialog.Table.IsEnabled);
+            Assert.True(dialog.ApplyButton.IsEnabled,dialog.Message.Text);
+            Assert.Contains("OK",rows[2].After);
+            editor.Settings.Text = dialog.Result!.Settings.ToJsonString();
+            var restored = new ToolBlockEditor();
+            restored.RestoreSession(editor.CaptureSession());
+            Assert.Equal(Visibility.Visible,restored.RestoreTuneButton.Visibility);
+            restored.RestoreTuneButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.DoesNotContain("AreaRule",restored.Settings.Text);
+            rows[2].Label = "NG";
+            Assert.False(dialog.ApplyButton.IsEnabled);
+            Assert.Null(dialog.Result);
+        }
+        finally { dialog.Close(); }
+    });
+
     private static Task OnDesktop(Func<Task> test)
     {
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

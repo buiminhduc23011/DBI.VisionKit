@@ -308,7 +308,7 @@ public partial class ToolBlockEditor : UserControl
             }
             catch (JsonException) { /* Incomplete parameter draft. */ }
         }
-        if (node?.TypeId is "dbi.ocr" or "dbi.barcode" && Preview.Source != null)
+        if (node?.TypeId is "dbi.appearance" or "dbi.ocr" or "dbi.barcode" && Preview.Source != null)
         {
             try
             {
@@ -912,6 +912,7 @@ public partial class ToolBlockEditor : UserControl
             new("Point-to-point distance (px)","dbi.distance.pixel"),
             new("Point-to-point distance (fixture)","dbi.distance.fixture"),
             new("Caliper single edge","dbi.caliper.edge"),
+            new("Appearance check","dbi.appearance"),
             new("Number input","dbi.input.number"), new("Number limits","dbi.tolerance.number"), new("Fixture","dbi.fixture")
         };
         Palette.SelectedIndex = 1;
@@ -1107,6 +1108,7 @@ public partial class ToolBlockEditor : UserControl
             "dbi.tolerance.px" or "dbi.tolerance.part" => new Limits(18,22),
             "dbi.ocr" => new { Language = "eng" },
             "dbi.histogram" or "dbi.barcode" => new { UseRoi = false },
+            "dbi.appearance" => new { UseRoi = false, NoiseMargin = 15, DefectCells = 8 },
             "dbi.blob" => new { ThresholdValue = 127, MinArea = 100, MaxArea = 100000 },
             _ => null
         };
@@ -1446,6 +1448,8 @@ public partial class ToolBlockEditor : UserControl
             StepName.Text = node?.Id ?? "";
             ElectricMode.IsEnabled = node != null && node.TypeId != "dbi.frame";
             OpenToolResults.IsEnabled = RunToolButton.IsEnabled = node != null;
+            AutoTuneButton.Visibility = node?.TypeId is "dbi.appearance" or "dbi.blob" or "dbi.locate" or "dbi.caliper.center"
+                ? Visibility.Visible : Visibility.Collapsed;
             StepName.IsEnabled = RenameTool.IsEnabled = CopyTool.IsEnabled = RemoveTool.IsEnabled = node != null;
             ToolSettingsActions.Visibility = node == null || node.TypeId is "dbi.frame" or "dbi.distance.calibrated" or "dbi.distance.pixel" or "dbi.distance.fixture" ? Visibility.Collapsed : Visibility.Visible;
             UpdateMoveButtons(node);
@@ -1462,6 +1466,7 @@ public partial class ToolBlockEditor : UserControl
             SettingsPanel.Visibility = node is null || node.TypeId is "dbi.frame" or "dbi.distance.calibrated" or "dbi.distance.pixel" or "dbi.distance.fixture" ? Visibility.Collapsed : Visibility.Visible;
             TemplateButton.Visibility = node?.TypeId == "dbi.locate" ? Visibility.Visible : Visibility.Collapsed;
             Settings.Text = node is null ? "" : drafts.GetValueOrDefault(node.Id) ?? JsonSerializer.Serialize(node.Parameters, indented);
+            UpdateRestoreButton();
             BuildFields(node);
             DrawRunRegion(node);
             if (node is null) return;
@@ -1495,13 +1500,14 @@ public partial class ToolBlockEditor : UserControl
     {
         if (!rendering && Steps.SelectedItem is RecipeNode node)
         {
-            InvalidateRecords(preserveFixtureTeaching: node.TypeId is "dbi.ocr" or "dbi.barcode",
-                preserveImageTeaching: node.TypeId is "dbi.image.colorrange" or "dbi.locate" or "dbi.histogram" or "dbi.blob" or "dbi.ocr" or "dbi.barcode" or "dbi.caliper.center" or "dbi.caliper.edge" or "dbi.pose.point",
+            InvalidateRecords(preserveFixtureTeaching: node.TypeId is "dbi.appearance" or "dbi.ocr" or "dbi.barcode",
+                preserveImageTeaching: node.TypeId is "dbi.appearance" or "dbi.image.colorrange" or "dbi.locate" or "dbi.histogram" or "dbi.blob" or "dbi.ocr" or "dbi.barcode" or "dbi.caliper.center" or "dbi.caliper.edge" or "dbi.pose.point",
                 preservePoseTeaching: node.TypeId is "dbi.caliper.center" or "dbi.caliper.edge" or "dbi.pose.point");
             if (node.TypeId == "dbi.calibration.planar") ClearCalibrationPreview();
             drafts[node.Id] = Settings.Text;
+            UpdateRestoreButton();
             if (!writingFields) BuildFields(node);
-            if (node.TypeId is "dbi.locate" or "dbi.caliper.center" or "dbi.caliper.edge" or "dbi.blob" or "dbi.histogram" or "dbi.ocr" or "dbi.barcode")
+            if (node.TypeId is "dbi.appearance" or "dbi.locate" or "dbi.caliper.center" or "dbi.caliper.edge" or "dbi.blob" or "dbi.histogram" or "dbi.ocr" or "dbi.barcode")
                 DrawRunRegion(node);
             Status.Text = "";
             ScheduleElectricRun();
@@ -2068,7 +2074,12 @@ public partial class ToolBlockEditor : UserControl
             var fault = records.FirstOrDefault(row => row.Status == NodeRunStatus.Faulted);
             string runLabel = targetId == null ? $"Run {runs}" : $"Tool {targetId}";
             Status.Text = fault is null ? $"{runLabel}   {result.Status}" : $"{runLabel}   {fault.Step}: {fault.Detail}";
-            if (targetId != null) return status;
+            if (targetId != null)
+            {
+                if (result.Nodes[targetId].Outputs.GetValueOrDefault("verdict") is Verdict decision)
+                    Status.Text += decision == Verdict.Undetermined ? "   Review" : $"   {decision}";
+                return status;
+            }
             var outputsByTool = result.Nodes.Where(n => block.Nodes.Any(step => step.Id == n.Key && step.TypeId != "dbi.frame"));
             var verdicts = outputsByTool.SelectMany(n => n.Value.Outputs.Values.OfType<Verdict>().Select(v => $"{n.Key} = {v}")).ToArray();
             var measurements = records.Where(r => block.Nodes.Any(step => step.Id == r.Step && step.TypeId != "dbi.frame"))

@@ -7,7 +7,7 @@ using OpenCvSharp.WpfExtensions;
 
 namespace DBI.VisionKit.UI.Views;
 
-internal static class GigECapture
+internal static partial class GigECapture
 {
     private const string Aravis = "libaravis-0.8-0.dll";
     [DllImport(Aravis)] private static extern IntPtr arv_camera_dup_available_enumerations_as_strings(IntPtr camera,[MarshalAs(UnmanagedType.LPUTF8Str)] string feature,out uint count,out IntPtr error);

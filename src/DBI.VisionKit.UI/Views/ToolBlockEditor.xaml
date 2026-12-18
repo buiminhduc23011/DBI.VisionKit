@@ -219,6 +219,10 @@
         <Button x:Name="RunToolButton" Content="Run tool" Click="RunToolClick" Background="{StaticResource StudioAccent}" Foreground="White"
                 ToolTip="Run this tool and its connected inputs on the current image"/>
         <Button x:Name="OpenToolResults" Content="Results" Click="OpenResultsClick" ToolTip="Open a separate results window"/>
+        <Button x:Name="AutoTuneButton" Content="Auto Tune" Click="AutoTuneClick" Visibility="Collapsed"
+                ToolTip="Teach OK / NG or tune Caliper with measured reference widths"/>
+        <Button x:Name="RestoreTuneButton" Content="Undo tuning" Click="RestoreTuneClick" Visibility="Collapsed"
+                ToolTip="Restore the tool settings saved before the last Apply"/>
         <CheckBox x:Name="ElectricMode" Content="Auto run" VerticalAlignment="Center"
                   Margin="6,0" ToolTip="Run the selected tool after a parameter changes" Unchecked="ElectricModeOff"/>
        </WrapPanel>
@@ -453,6 +457,13 @@
     </TabItem>
     <TabItem Header="Image set">
      <ListView x:Name="SetResults" MouseDoubleClick="ReviewImage" KeyDown="ReviewImageKeyDown" AutomationProperties.Name="Image set results">
+      <ListView.ContextMenu>
+       <ContextMenu>
+        <MenuItem Header="Queue as OK for teaching" Tag="OK" Click="QueueCorrection"/>
+        <MenuItem Header="Queue as NG for teaching" Tag="NG" Click="QueueCorrection"/>
+        <MenuItem Header="Remove queued label" Tag="Ignore" Click="QueueCorrection"/>
+       </ContextMenu>
+      </ListView.ContextMenu>
       <ListView.View><GridView>
        <GridViewColumn Header="Image" DisplayMemberBinding="{Binding FileName}"/>
        <GridViewColumn Header="Status" Width="86">

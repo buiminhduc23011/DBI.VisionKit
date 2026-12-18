@@ -62,6 +62,23 @@ public partial class MainWindow
         UpdateSidebar();
     }
 
+    private void TeachImagesClick(object sender,RoutedEventArgs e)
+    {
+        var images = HomeSource.SelectedItem as ImageSet;
+        if (images is not { Camera: null, Files.Count: >= 2 })
+        {
+            images = ImageSet.Choose(this);
+            if (images == null) return;
+            if (images.Files.Count < 2) { WorkspaceRunStatus.Text = "Choose at least two images for teaching."; return; }
+            imageSets.Add(images);
+        }
+        var editor = new ToolBlockEditor(imageSets);
+        editor.ConfigureInspection(ToolBlockEditor.InspectionTasks.Single(t => t.TypeId == "dbi.blob"));
+        editor.SourceSet.SelectedItem = images;
+        AddEditorTab(editor);
+        editor.OpenTeaching();
+    }
+
     private void StartInspection(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { DataContext: ToolBlockEditor.InspectionTask task }) return;
@@ -194,7 +211,7 @@ public partial class MainWindow
     private void UpdateSidebar()
     {
         if (HomeTab == null || BlockList == null || ShowSidebar == null) return;
-        InspectionHeading.Text = BlockList.HasItems ? "ADD INSPECTION TO WORKSPACE" : "NEW INSPECTION";
+        InspectionHeading.Text = BlockList.HasItems ? "Add inspection to workspace" : "New inspection";
         var available = !HomeTab.IsSelected || BlockList.HasItems || AcquisitionDevices.HasItems;
         ShowSidebar.IsEnabled = available;
         var show = ShowSidebar.IsChecked && ActiveEditor?.FocusedInspection != true && available;

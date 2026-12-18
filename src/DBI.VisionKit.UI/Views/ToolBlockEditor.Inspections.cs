@@ -22,6 +22,8 @@ public partial class ToolBlockEditor
             "Draw a region across both edges. Set the scan direction and contrast, then run the tool."),
         new("dbi.locate", "Find a matching part", "Pattern locator   /   Find a taught shape.",
             "Draw a region around the reference pattern to teach it, then set the search region and run the tool."),
+        new("dbi.appearance", "Learn normal appearance", "Compare aligned parts with known-good images.",
+            "Draw a region, then use Auto Tune with at least two OK images. Inspect the heatmap on independent parts."),
         new("dbi.histogram", "Check brightness", "Histogram   /   Measure intensity within a region.",
             "Draw a rectangle or polygon, then run the tool to inspect the intensity values.")
     ];

@@ -75,20 +75,24 @@
           <Button Content="Open" Tag="{x:Static views:FluentIcons.FolderOpen}" Click="OpenWorkspace" ToolTip="Open workspace"/>
           <Button Content="Save" Tag="{x:Static views:FluentIcons.Save}" CommandTarget="{Binding RelativeSource={RelativeSource AncestorType=Window}}" Command="{x:Static views:MainWindow.SaveWorkspaceCommand}" ToolTip="Save workspace (Ctrl+S)"/>
         </StackPanel>
-        <StackPanel Orientation="Horizontal" Visibility="{Binding HasItems, ElementName=BlockList, Converter={StaticResource BoolToVisConverter}}">
+        <WrapPanel Visibility="{Binding HasItems, ElementName=BlockList, Converter={StaticResource BoolToVisConverter}}">
         <Border Width="1" Margin="9,8" Background="#51697E"/>
         <Button x:Name="RunWorkspaceButton" Content="Run workspace" Tag="{x:Static views:FluentIcons.Play}" Background="{StaticResource StudioRun}" Click="RunWorkspace" IsEnabled="False" ToolTip="Run workspace once (F5)"/>
         <Button x:Name="RepeatWorkspaceButton" Content="Continuous" Tag="{x:Static views:FluentIcons.ArrowRepeatAll}" Click="RepeatWorkspace" IsEnabled="False" ToolTip="Run workspace continuously (Ctrl+F5)"/>
         <Button x:Name="StopWorkspaceButton" Content="Stop" Tag="{x:Static views:FluentIcons.Stop}" Background="{StaticResource StudioStop}" Click="StopWorkspace" IsEnabled="False" ToolTip="Stop workspace (Shift+F5)"/>
         <CheckBox x:Name="CycleWorkspaceImages" Content="Cycle image sets" Foreground="White" IsChecked="True" HorizontalAlignment="Left"
-                  IsEnabled="{Binding IsEnabled, ElementName=RepeatWorkspaceButton}" VerticalAlignment="Center" Margin="9,0"/>
-        </StackPanel>
+                  IsEnabled="{Binding IsEnabled, ElementName=RepeatWorkspaceButton}" VerticalAlignment="Center" Margin="9,4"/>
+        </WrapPanel>
       </DockPanel>
-      <DockPanel DockPanel.Dock="Bottom" Height="26" Background="{StaticResource StudioDark}" TextElement.Foreground="White">
-        <TextBlock DockPanel.Dock="Right" x:Name="LastCycle" Background="#2C465D" Padding="12,4" FontWeight="SemiBold" Text="No workspace run"/>
-        <TextBlock DockPanel.Dock="Right" Padding="10,4" Text="{Binding Items.Count, ElementName=BlockList, StringFormat='Blocks  {0}'}"/>
-        <TextBlock DockPanel.Dock="Right" Padding="10,4" Text="{Binding Items.Count, ElementName=SourceSets, StringFormat='Image sets  {0}'}"/>
-        <TextBlock x:Name="WorkspaceRunStatus" Padding="9,4" Text="Ready" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+      <DockPanel DockPanel.Dock="Bottom" MinHeight="28" Background="{StaticResource StudioDark}" TextElement.Foreground="White" TextElement.FontSize="12">
+        <TextBlock DockPanel.Dock="Right" x:Name="VersionLabel" Padding="12,6" MaxWidth="190"
+                   Foreground="#C4D7E8" TextTrimming="CharacterEllipsis"
+                   ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+        <Border DockPanel.Dock="Right" Width="1" Margin="0,6" Background="#51697E"/>
+        <TextBlock DockPanel.Dock="Right" x:Name="LastCycle" Background="#2C465D" Padding="12,6" FontWeight="SemiBold" Text="No workspace run"/>
+        <TextBlock DockPanel.Dock="Right" Padding="10,6" Foreground="#D3E2EF" Text="{Binding Items.Count, ElementName=BlockList, StringFormat='Blocks  {0}'}"/>
+        <TextBlock DockPanel.Dock="Right" Padding="10,6" Foreground="#D3E2EF" Text="{Binding Items.Count, ElementName=SourceSets, StringFormat='Image sets  {0}'}"/>
+        <TextBlock x:Name="WorkspaceRunStatus" Padding="12,6" Text="Ready" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
       </DockPanel>
       <DockPanel DockPanel.Dock="Top" x:Name="OperatorBar" Visibility="Collapsed" Background="#233C51" TextElement.Foreground="White">
         <TextBlock Text="WORKSPACE CYCLE" Margin="12,0" VerticalAlignment="Center" FontWeight="SemiBold"/>
@@ -239,22 +243,37 @@
                     AutomationProperties.Name="Close Home" Click="CloseHome"/>
            </StackPanel>
           </TabItem.Header>
-          <Grid Margin="0,3,0,0" Background="{StaticResource StudioFrame}">
-           <Grid.ColumnDefinitions><ColumnDefinition Width="1.15*" MinWidth="294"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-           <ScrollViewer Background="White" Margin="0,0,4,0" VerticalScrollBarVisibility="Auto">
+          <Grid Margin="0,3,0,0" Background="{StaticResource WorkspaceBrush}" TextElement.FontSize="12">
+           <Grid.Resources>
+            <Style x:Key="HomeHeading" TargetType="TextBlock">
+             <Setter Property="FontSize" Value="18"/>
+             <Setter Property="FontWeight" Value="SemiBold"/>
+             <Setter Property="Foreground" Value="{StaticResource StudioInk}"/>
+             <Setter Property="Margin" Value="16,12,16,4"/>
+             <Setter Property="TextWrapping" Value="Wrap"/>
+            </Style>
+            <Style x:Key="HomeSection" TargetType="TextBlock" BasedOn="{StaticResource HomeHeading}">
+             <Setter Property="FontSize" Value="14"/>
+             <Setter Property="Margin" Value="16,9,16,5"/>
+            </Style>
+           </Grid.Resources>
+           <Grid.ColumnDefinitions><ColumnDefinition Width="1.06*" MinWidth="294"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+           <ScrollViewer Background="White" Margin="0,0,8,0" VerticalScrollBarVisibility="Auto">
             <StackPanel TextElement.Foreground="{StaticResource StudioInk}">
-             <TextBlock x:Name="InspectionHeading" Text="NEW INSPECTION" Background="{StaticResource StudioDark}" Foreground="White" FontWeight="SemiBold" Padding="12,6"/>
-             <TextBlock Text="What do you need to inspect?" TextWrapping="Wrap" FontSize="16" FontWeight="SemiBold" Margin="14,9,12,3"/>
-             <TextBlock Text="Choose one task. Its tool opens with the image input connected." Foreground="{StaticResource SecondaryInkBrush}" TextWrapping="Wrap" Margin="14,0,14,8"/>
-             <ItemsControl x:Name="InspectionTasks" Margin="12,0">
+             <TextBlock x:Name="InspectionHeading" Text="New inspection" Style="{StaticResource HomeHeading}"/>
+             <TextBlock Text="Choose a task to open its tool with the image input connected." Foreground="{StaticResource SecondaryInkBrush}" TextWrapping="Wrap" Margin="16,0,16,12"/>
+             <Button x:Name="TeachImages" Click="TeachImagesClick" Background="{StaticResource StudioAccent}" Foreground="White"
+                     Margin="16,0,16,8" Padding="12,7" HorizontalContentAlignment="Left"
+                     Content="Teach OK / NG    &#183;    Auto Tune Blob" ToolTip="Learn a presence or area check from labelled images"/>
+             <ItemsControl x:Name="InspectionTasks" Margin="16,0">
               <ItemsControl.ItemTemplate>
                <DataTemplate>
-                <Button Click="StartInspection" HorizontalContentAlignment="Stretch" Padding="10,5" Margin="0,0,0,3" Background="#F3F7FA" AutomationProperties.Name="{Binding Title}">
+                <Button Click="StartInspection" HorizontalContentAlignment="Stretch" Padding="12,5" Margin="0,0,0,4" Background="#F6F9FC" AutomationProperties.Name="{Binding Title}">
                  <DockPanel>
                   <Path DockPanel.Dock="Left" Data="{Binding Icon}" Width="16" Height="16" Margin="0,0,10,0" Fill="{StaticResource StudioAccent}" VerticalAlignment="Center"/>
                   <Path DockPanel.Dock="Right" Data="{x:Static views:FluentIcons.ChevronRight}" Width="16" Height="16" Fill="{StaticResource StudioAccent}" VerticalAlignment="Center"/>
                   <StackPanel>
-                   <TextBlock Text="{Binding Title}" FontSize="{DynamicResource StudioHeadingSize}" FontWeight="SemiBold" Foreground="{StaticResource StudioAccent}"/>
+                   <TextBlock Text="{Binding Title}" FontSize="13" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{StaticResource StudioAccent}"/>
                    <TextBlock Text="{Binding Description}" Foreground="{StaticResource SecondaryInkBrush}" TextWrapping="Wrap"/>
                   </StackPanel>
                  </DockPanel>
@@ -262,21 +281,21 @@
                </DataTemplate>
               </ItemsControl.ItemTemplate>
              </ItemsControl>
-             <TextBlock Text="ADVANCED" Style="{StaticResource StudioSection}" Margin="0,10,0,4"/>
-             <Button x:Name="HomeNewBlock" Content="Build a custom sequence (ToolBlock)" Click="AddToolBlock" Margin="12,3" Padding="8,5"/>
-             <Button x:Name="SandboxButton" Content="Test a single tool in the sandbox" Click="ShowSandbox" Margin="12,3" Padding="8,5"/>
+             <TextBlock Text="Advanced" Style="{StaticResource HomeSection}"/>
+             <Button x:Name="HomeNewBlock" Content="Build a custom ToolBlock" Click="AddToolBlock" Margin="16,2" Padding="10,7" HorizontalContentAlignment="Left"/>
+             <Button x:Name="SandboxButton" Content="Test a single tool in Sandbox" Click="ShowSandbox" Margin="16,2" Padding="10,7" HorizontalContentAlignment="Left"/>
             </StackPanel>
            </ScrollViewer>
            <DockPanel Grid.Column="1" Background="White">
-            <TextBlock Text="IMAGE SOURCE" DockPanel.Dock="Top" Background="{StaticResource StudioDark}" Foreground="White" FontWeight="SemiBold" Padding="12,6"/>
+            <TextBlock Text="Image source" DockPanel.Dock="Top" Style="{StaticResource HomeHeading}"/>
             <ComboBox x:Name="HomeSource" DisplayMemberPath="Name" SelectionChanged="HomeSourceChanged" IsSynchronizedWithCurrentItem="False"
-                      DockPanel.Dock="Top" Margin="7,7,7,0" AutomationProperties.Name="Inspection source"
+                      DockPanel.Dock="Top" Margin="16,6,16,0" AutomationProperties.Name="Inspection source"
                       Visibility="{Binding HasItems, RelativeSource={RelativeSource Self}, Converter={StaticResource BoolToVisConverter}}"/>
-            <WrapPanel DockPanel.Dock="Top" Margin="6">
-             <Button x:Name="HomeAddImages" Content="Add images..." Tag="{x:Static views:FluentIcons.Image}" ContentTemplate="{StaticResource StudioLabeledIcon}" Click="AddImageSet" Background="{StaticResource StudioAccent}" Foreground="White" Padding="5,4"/>
-             <Button Content="Folder..." Tag="{x:Static views:FluentIcons.Folder}" ContentTemplate="{StaticResource StudioLabeledIcon}" Click="AddImageDirectory" Padding="5,4"/>
-             <Button Content="Database..." Tag="{x:Static views:FluentIcons.Database}" ContentTemplate="{StaticResource StudioLabeledIcon}" Click="OpenImageDatabase" Padding="5,4"/>
-             <Button Content="Camera..." Tag="{x:Static views:FluentIcons.Camera}" ContentTemplate="{StaticResource StudioLabeledIcon}" Click="AddCamera" Padding="5,4"/>
+            <WrapPanel DockPanel.Dock="Top" Margin="15,4,12,6">
+             <Button x:Name="HomeAddImages" Content="Add images..." Tag="{x:Static views:FluentIcons.Image}" ContentTemplate="{StaticResource StudioLabeledIcon}" Click="AddImageSet" Background="{StaticResource StudioAccent}" Foreground="White" Padding="4,6"/>
+             <Button Content="Folder..." Tag="{x:Static views:FluentIcons.Folder}" ContentTemplate="{StaticResource StudioLabeledIcon}" Click="AddImageDirectory" Padding="4,6"/>
+             <Button Content="Database..." Tag="{x:Static views:FluentIcons.Database}" ContentTemplate="{StaticResource StudioLabeledIcon}" Click="OpenImageDatabase" Padding="4,6"/>
+             <Button Content="Camera..." Tag="{x:Static views:FluentIcons.Camera}" ContentTemplate="{StaticResource StudioLabeledIcon}" Click="AddCamera" Padding="4,6"/>
             </WrapPanel>
             <Grid>
             <DockPanel Background="#111A23" x:Name="PreviewPanel" Visibility="Collapsed">
@@ -305,25 +324,26 @@
              <StackPanel.Resources>
               <Style TargetType="Button" BasedOn="{StaticResource StudioCommand}">
                <Setter Property="HorizontalContentAlignment" Value="Left"/>
-               <Setter Property="Margin" Value="5,2"/>
+               <Setter Property="Margin" Value="16,2"/>
+               <Setter Property="Padding" Value="10,8"/>
                <Setter Property="Background" Value="#F3F7FA"/>
                <Setter Property="Foreground" Value="{StaticResource StudioInk}"/>
               </Style>
              </StackPanel.Resources>
-             <TextBlock Margin="10,0,10,15" TextWrapping="Wrap" Foreground="{StaticResource SecondaryInkBrush}" Text="You can add an image now or after choosing a task."/>
-             <TextBlock Text="OPEN EXISTING" Style="{StaticResource StudioSection}"/>
+             <TextBlock Margin="16,0,16,4" TextWrapping="Wrap" Foreground="{StaticResource SecondaryInkBrush}" Text="Add images now or choose a task first."/>
+             <TextBlock Text="Open existing" Style="{StaticResource HomeSection}"/>
              <Button Content="Open workspace..." Tag="{x:Static views:FluentIcons.WindowApps}" Click="OpenWorkspace"/>
              <Button Content="Load ToolBlock..." Tag="{x:Static views:FluentIcons.Flowchart}" Click="LoadWorkspaceBlock"/>
-             <TextBlock Text="RUN A DEMO" Style="{StaticResource StudioSection}" Margin="0,5,0,0"/>
+             <TextBlock Text="Run a demo" Style="{StaticResource HomeSection}"/>
              <Button x:Name="DemoPreviewButton" Content="Preview flange demo" Tag="{x:Static views:FluentIcons.Eye}" Click="PreviewDemo"/>
              <Button Content="Caliper inspection" Tag="{x:Static views:FluentIcons.Ruler}" Click="OpenCaliperSample"/>
-             <TextBlock Text="RECENT WORKSPACES" Style="{StaticResource StudioSection}" Margin="0,5,0,0"/>
-             <TextBlock Text="No recent workspaces" Margin="10" Foreground="#5E7183">
+             <TextBlock Text="Recent workspaces" Style="{StaticResource HomeSection}"/>
+             <TextBlock Text="No recent workspaces" Margin="16,4" Foreground="{StaticResource SecondaryInkBrush}">
               <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>
                <DataTrigger Binding="{Binding HasItems, ElementName=RecentList}" Value="True"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
               </Style.Triggers></Style></TextBlock.Style>
              </TextBlock>
-            <ItemsControl x:Name="RecentList" Margin="5" AutomationProperties.Name="Recent workspaces">
+            <ItemsControl x:Name="RecentList" Margin="15,0" AutomationProperties.Name="Recent workspaces">
              <ItemsControl.ItemTemplate><DataTemplate>
               <Button Style="{StaticResource {x:Type Button}}" ContentTemplate="{x:Null}" Click="OpenRecentWorkspace" HorizontalContentAlignment="Left" Padding="8,5" ToolTip="{Binding FilePath}" AutomationProperties.Name="{Binding FilePath}">
                <StackPanel><TextBlock Text="{Binding Name}"/>
@@ -696,7 +716,6 @@
                            Text="{Binding ExecutionTimeMs, StringFormat='Execution time  {0:N1} ms'}"/>
                 <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center" Margin="24,0,0,0">
                     <Image Source="/DBI.VisionKit.UI;component/Assets/icon.png" Width="28" Height="28" Margin="0,0,8,0"/>
-                    <TextBlock VerticalAlignment="Center" x:Name="VersionLabel" Foreground="{StaticResource SecondaryInkBrush}"/>
                     <TextBlock VerticalAlignment="Center" Margin="12,0,0,0">
                         <Hyperlink NavigateUri="https://dbivn.com/" RequestNavigate="OpenDbiWebsite">dbivn.com</Hyperlink>
                     </TextBlock>
