@@ -60,6 +60,40 @@ public class StudioAcceptance
     });
 
     [Fact]
+    public Task CompactBlockKeepsImageAndStepSelectionAndRestoresPanels() => OnDesktop(async () =>
+    {
+        var editor = new ToolBlockEditor();
+        editor.LocalPalettePanel.Visibility = Visibility.Collapsed;
+        editor.PaletteColumn.Width = new GridLength(0);
+        editor.LoadImage(ImagePath("reference"));
+        editor.AddTool.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        async Task Layout(int width,int height)
+        {
+            editor.Measure(new System.Windows.Size(width,height));
+            editor.Arrange(new System.Windows.Rect(0,0,width,height));
+            editor.UpdateLayout();
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        }
+        await Layout(825,400);
+        Assert.Equal(Visibility.Visible,editor.QuickSteps.Visibility);
+        Assert.Equal(Visibility.Collapsed,editor.Diagnostics.Visibility);
+        Assert.True(editor.ImageViewer.Viewport.ActualHeight >= 200);
+        editor.QuickList.SelectedIndex = 0;
+        Assert.Equal(0,editor.Steps.SelectedIndex);
+        editor.Steps.SelectedIndex = 1;
+        Assert.Equal(1,editor.QuickList.SelectedIndex);
+        editor.PanelToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(Visibility.Visible,editor.Diagnostics.Visibility);
+        Assert.Equal(Visibility.Visible,editor.SequencePanel.Visibility);
+        Assert.Equal(Visibility.Collapsed,editor.QuickSteps.Visibility);
+        editor.PanelToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Layout(1200,680);
+        Assert.Equal(Visibility.Visible,editor.Diagnostics.Visibility);
+        Assert.Equal(Visibility.Visible,editor.SequencePanel.Visibility);
+        Assert.Equal(1,editor.Steps.SelectedIndex);
+    });
+
+    [Fact]
     public Task FlangeExampleLocatesAndJudgesTheBore() => OnDesktop(async () =>
     {
         var folder = Path.Combine(AppContext.BaseDirectory,"Samples","Flange");
@@ -78,6 +112,61 @@ public class StudioAcceptance
                 string.Join(Environment.NewLine,rows.Select(row => row.Detail)));
             Assert.Equal(Visibility.Visible,editor.EdgePair.Visibility);
         }
+    });
+
+    [Fact]
+    public Task GrayscalePreviewLeavesColorInputIntact() => OnDesktop(async () =>
+    {
+        var folder = Directory.CreateTempSubdirectory();
+        try
+        {
+            var path = Path.Combine(folder.FullName,"red.png");
+            using var pixels = new Mat(24,32,MatType.CV_8UC3,new Scalar(0,0,255));
+            Cv2.ImWrite(path,pixels);
+            var editor = new ToolBlockEditor();
+            editor.LoadImage(path);
+            var original = editor.Preview.Source;
+            editor.GrayMode.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            editor.ImageViewer.ShowPixel(new(1,1));
+            Assert.Equal("X 1   Y 1   Gray 76",editor.ImageViewer.PositionLabel.Text);
+            await editor.RunBlock();
+            Assert.True(editor.GrayMode.IsChecked);
+            editor.InputMode.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Null(editor.RecordImageLayer.Source);
+            Assert.Same(original,editor.Preview.Source);
+        }
+        finally { folder.Delete(true); }
+    });
+
+    [Fact]
+    public Task ImageSetReviewFiltersByVerdictAndKeepsSourceIndex() => OnDesktop(async () =>
+    {
+        var folder = Path.Combine(AppContext.BaseDirectory,"Samples","Flange");
+        var editor = new ToolBlockEditor();
+        await editor.LoadBlock(Path.Combine(folder,"part.vision.json"));
+        editor.LoadImages(new[] { "nominal", "oversize", "shifted" }
+            .Select(name => Path.Combine(folder,"images",name + ".png")).ToArray());
+        editor.RunSetButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        while (!editor.EditorDock.IsEnabled) await Task.Delay(5);
+        Assert.True(editor.ImageSetTab.IsSelected);
+        Assert.Equal(new[] { "OK","NG","OK" },editor.SetResults.Items.Cast<ToolBlockEditor.ImageRun>().Select(row => row.Outcome));
+        Assert.Equal("OK  2",editor.FilterOk.Content);
+        Assert.Equal("NG  1",editor.FilterNg.Content);
+        editor.FilterFault.IsChecked = true;
+        Assert.Empty(editor.SetResults.Items);
+        Assert.Equal(Visibility.Visible,editor.EmptyResults.Visibility);
+        editor.FilterNg.IsChecked = true;
+        Assert.Equal("Completed",Assert.Single(editor.SetResults.Items.Cast<ToolBlockEditor.ImageRun>()).Status);
+        editor.SetResults.SelectedIndex = 0;
+        editor.SetResults.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(
+            System.Windows.Input.Mouse.PrimaryDevice,0,System.Windows.Input.MouseButton.Left)
+            { RoutedEvent = Control.MouseDoubleClickEvent });
+        Assert.Contains("oversize.png",editor.FrameLabel.Text);
+        await editor.RunBlock();
+        Assert.Equal("NG  1",editor.FilterNg.Content);
+        editor.LoadImages([ImagePath("reference")]);
+        Assert.True(editor.FilterAll.IsChecked);
+        Assert.Equal("NG  0",editor.FilterNg.Content);
     });
 
     [Fact]
@@ -2309,10 +2398,35 @@ public class StudioAcceptance
             Assert.Equal("X 1   Y 1   Gray 0",editor.ImageViewer.PositionLabel.Text);
             Assert.Equal(32,filteredPixels.Count(p => p == 255));
             Assert.Equal(35,allPixels.Count(p => p == 255));
+            editor.Steps.SelectedIndex = 1;
+            editor.BinaryMode.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(editor.BinaryMode.IsChecked);
+            Assert.Equal(Visibility.Collapsed,editor.GraphicsLayer.Visibility);
+            editor.ImageViewer.ShowPixel(new(20.5,7.5));
+            Assert.Equal("X 20   Y 7   Gray 255",editor.ImageViewer.PositionLabel.Text);
+            editor.MaskMode.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            editor.ImageViewer.ShowPixel(new(20.5,7.5));
+            Assert.Equal("X 20   Y 7   Gray 0",editor.ImageViewer.PositionLabel.Text);
+            editor.OverlayMode.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(Visibility.Visible,editor.GraphicsLayer.Visibility);
+            Assert.Equal(10,Canvas.GetLeft(editor.MaskOverlay));
+            Assert.Equal(5,Canvas.GetTop(editor.MaskOverlay));
+            var overlay = Assert.IsAssignableFrom<System.Windows.Media.Imaging.BitmapSource>(editor.MaskOverlay.Source);
+            var rgba = new byte[225*4];
+            overlay.CopyPixels(rgba,15*4,0);
+            Assert.Equal(filteredPixels.Select(p => p != 0),Enumerable.Range(0,225).Select(i => rgba[i*4+3] != 0));
+            Assert.Same(sourceImage,editor.Preview.Source);
+            editor.RunSetButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            while (!editor.EditorDock.IsEnabled) await Task.Delay(5);
+            Assert.True(editor.OverlayMode.IsChecked);
+            Assert.NotNull(editor.MaskOverlay.Source);
+            Assert.NotSame(overlay,editor.MaskOverlay.Source);
+            editor.Steps.SelectedIndex = 0;
+            Assert.Null(editor.MaskOverlay.Source);
+            editor.ImageRecords.SelectedItem = Record("LastRun.blob.BlobImageUnfiltered");
             Assert.Equal(0,filteredPixels[2 * 15 + 10]);
             Assert.Equal(255,allPixels[2 * 15 + 10]);
             Assert.Equal(0,allPixels[4 * 15 + 3]);
-            Assert.Same(sourceImage,editor.Preview.Source);
             await editor.RunBlock();
             Assert.Equal(allPixels,MaskPixels("LastRun.blob.BlobImageUnfiltered"));
             editor.ImageRecords.SelectedItem = Record("LastRun.blob.InputImage");
@@ -3468,6 +3582,8 @@ public class StudioAcceptance
             var rows = editor.SetResults.Items.Cast<ToolBlockEditor.ImageRun>().ToArray();
             Assert.Equal(new[] { "Completed","Faulted" },rows.Select(row => row.Status));
             Assert.Contains("broken.png",rows[1].Detail);
+            Assert.Equal("Review",rows[0].Outcome);
+            Assert.Equal("Faulted",rows[1].Outcome);
             Assert.Contains("Faulted: 1",editor.Status.Text);
             void Review(int index)
             {
@@ -3759,8 +3875,12 @@ public class StudioAcceptance
             editor.InputControls.Children.OfType<ComboBox>().Single().SelectedIndex = 1;
             editor.Fields.Children.OfType<TextBox>().Single(box => Equals(box.Tag,"Threshold")).Text = "100";
             await editor.RunBlock();
+            editor.OutputMode.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.True(editor.OutputMode.IsChecked);
+            var previewOutput = editor.RecordImageLayer.Source;
             editor.ImageRecords.SelectedItem = editor.ImageRecords.Items.Cast<ToolBlockEditor.ImageRecord>()
                 .Single(record => record.Label == "LastRun.image2.OutputImage");
+            Assert.Same(previewOutput,editor.RecordImageLayer.Source);
             var output = Assert.IsAssignableFrom<System.Windows.Media.Imaging.BitmapSource>(editor.RecordImageLayer.Source);
             var data = new byte[400];
             output.CopyPixels(data,20,0);

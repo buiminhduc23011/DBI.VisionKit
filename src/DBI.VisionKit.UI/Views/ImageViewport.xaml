@@ -6,8 +6,21 @@
   <DockPanel DockPanel.Dock="Bottom" Background="#22394E" TextElement.Foreground="#E1EEF8" TextElement.FontFamily="Consolas" TextElement.FontSize="{DynamicResource StudioBodySize}" Height="22">
    <TextBlock x:Name="ScaleLabel" Margin="7,0" VerticalAlignment="Center"/>
    <TextBlock x:Name="Dimensions" Margin="4,0" VerticalAlignment="Center"/>
-   <TextBlock x:Name="PositionLabel" Margin="7,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-              ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+   <Grid>
+    <TextBlock x:Name="PositionLabel" Margin="7,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+    <TextBlock x:Name="FixtureReadout" Foreground="#C4D7E8" Margin="7,0" VerticalAlignment="Center"
+               TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}">
+     <TextBlock.Style>
+      <Style TargetType="TextBlock">
+       <Setter Property="Visibility" Value="Collapsed"/>
+       <Style.Triggers>
+        <DataTrigger Binding="{Binding Text, ElementName=PositionLabel}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+       </Style.Triggers>
+      </Style>
+     </TextBlock.Style>
+    </TextBlock>
+   </Grid>
   </DockPanel>
   <DockPanel DockPanel.Dock="Top" Background="#DBE4EE">
    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">

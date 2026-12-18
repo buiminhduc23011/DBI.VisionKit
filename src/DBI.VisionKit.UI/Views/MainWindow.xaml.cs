@@ -146,7 +146,7 @@ public partial class MainWindow
         catch (Exception ex) { MessageBox.Show(this,ex.Message,"Export history"); }
     }
 
-    private void StopWorkspace(object sender, RoutedEventArgs e) => workspaceRun?.Cancel();
+    private void StopWorkspace(object sender, RoutedEventArgs e) => StopPlayback();
 
     protected override void OnClosed(EventArgs e)
     {
@@ -174,6 +174,7 @@ public partial class MainWindow
         OperatorButton.IsEnabled = false;
         WorkspaceBody.IsEnabled = RunWorkspaceButton.IsEnabled = RepeatWorkspaceButton.IsEnabled = false;
         StopWorkspaceButton.IsEnabled = true;
+        PlaybackScope.Text = continuous ? (CycleWorkspaceImages.IsChecked ? "Cycling sets" : "Fixed index") : "All blocks";
         int current = 0;
         long runNumber = ++workspaceRunNumber;
         long started = 0;
@@ -252,6 +253,7 @@ public partial class MainWindow
             WorkspaceBody.IsEnabled = true;
             RunWorkspaceButton.IsEnabled = RepeatWorkspaceButton.IsEnabled = editors.Length > 0;
             StopWorkspaceButton.IsEnabled = false;
+            PlaybackScope.Text = "";
             OperatorButton.IsEnabled = ActiveEditor != null;
             CommandManager.InvalidateRequerySuggested();
         }
@@ -385,6 +387,11 @@ public partial class MainWindow
         editor.Palette.SelectedItem = WorkspacePalette.SelectedItem;
         editor.AddPaletteTool(WorkspacePalette.SelectedItem);
         editor.SetupTab.IsSelected = true;
+        if (narrowWorkspace)
+        {
+            ShowSidebar.IsChecked = false;
+            UpdateSidebar();
+        }
     }
 
     private void AddImageSet(object sender, RoutedEventArgs e)
@@ -503,6 +510,12 @@ public partial class MainWindow
         panel.SetBinding(IsEnabledProperty,new System.Windows.Data.Binding("IsEnabled") { Source = WorkspaceBody });
         window.Content = panel;
         window.Activated += (_,_) => tab.IsSelected = true;
+        window.PreviewKeyDown += (_,args) =>
+        {
+            if (args.Key != Key.F5 || Keyboard.Modifiers != ModifierKeys.Shift) return;
+            args.Handled = true;
+            if (!args.IsRepeat) StopPlayback();
+        };
         window.Closed += (_,_) =>
         {
             panel.Children.Remove(editor);
@@ -595,6 +608,8 @@ public partial class MainWindow
         foreach (var item in items.Where((_,i) => i != index))
             ((ToolBlockEditor)((TabItem)item.Tag).Tag).RemoveBlockReference(index);
         editor.ResultsInvalidated -= InvalidateOperatorCycle;
+        editor.PlaybackChanged -= RefreshPlayback;
+        editor.PaletteRequested -= ShowToolPalette;
         editor.DetachFromWorkspace();
         InvalidateOperatorCycle();
         if (ReferenceEquals(lastWorkTab,tab)) lastWorkTab = null;
@@ -623,6 +638,8 @@ public partial class MainWindow
     {
         InvalidateOperatorCycle();
         editor.ResultsInvalidated += InvalidateOperatorCycle;
+        editor.PlaybackChanged += RefreshPlayback;
+        editor.PaletteRequested += ShowToolPalette;
         editor.FocusInspection();
         editor.PaletteColumn.Width = new GridLength(0);
         editor.LocalPalettePanel.Visibility = Visibility.Collapsed;
@@ -641,6 +658,7 @@ public partial class MainWindow
         RepeatWorkspaceButton.IsEnabled = true;
         WorkspaceTabs.SelectedItem = tab;
         UpdateSidebar();
+        RefreshPlayback();
     }
 
     private const string WorkspaceFilter = "VisionKit workspace|*.workspace.json|JSON|*.json";

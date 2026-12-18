@@ -39,7 +39,8 @@ public partial class ToolBlockEditor
         DrawPolygon.Visibility = node?.TypeId == "dbi.histogram" ? Visibility.Visible : Visibility.Collapsed;
         DrawSearchRegion.Visibility = node?.TypeId == "dbi.locate" ? Visibility.Visible : Visibility.Collapsed;
         PickPosePoint.Visibility = node?.TypeId == "dbi.pose.point" ? Visibility.Visible : Visibility.Collapsed;
-        DrawRegion.Content = node?.TypeId == "dbi.image.colorrange" ? "Sample color from image..." : node?.TypeId == "dbi.histogram" ? "Draw rectangle on image..." : "Draw region on image...";
+        DrawRegion.ToolTip = node?.TypeId == "dbi.image.colorrange" ? "Sample color from image..." : node?.TypeId == "dbi.histogram" ? "Draw rectangle on image..." : "Draw region on image...";
+        DrawRegion.Content = node?.TypeId == "dbi.image.colorrange" ? "Sample color" : node?.TypeId == "dbi.histogram" ? "Rectangle" : "Draw ROI";
         DrawRegion.Visibility = node?.TypeId is "dbi.appearance" or "dbi.histogram" or "dbi.blob" or "dbi.ocr" or "dbi.barcode" or "dbi.locate" or "dbi.caliper.center" or "dbi.caliper.edge" or "dbi.image.colorrange"
             ? Visibility.Visible : Visibility.Collapsed;
         if (node == null || node.TypeId is "dbi.frame" or "dbi.distance.calibrated" or "dbi.distance.pixel" or "dbi.distance.fixture") return;
@@ -762,6 +763,7 @@ public partial class ToolBlockEditor
             if (imagePath == null) return;
         }
         CancelRegion();
+        ResetPreviewMode();
         ImageRecords.SelectedItem = SelectedStep;
         ImageTab.IsSelected = true;
         DrawRunRegion(null);

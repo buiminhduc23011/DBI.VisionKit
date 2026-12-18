@@ -49,13 +49,72 @@ public partial class ToolBlockEditor
         public override string ToString() => $"PaletteEntry {{ Label = {Label}, TypeId = {TypeId} }}";
     }
 
-    private void WorkAreaResized(object sender, SizeChangedEventArgs e) => ArrangeWorkArea(e.NewSize.Width);
+    private bool panelsHidden;
+    private bool shortArea;
+    private GridLength imageHeight = new(1,GridUnitType.Star);
+    private GridLength resultsHeight = new(0.43,GridUnitType.Star);
+
+    private void BlockFilesClick(object sender,RoutedEventArgs e)
+    {
+        var button = (Button)sender;
+        button.ContextMenu.PlacementTarget = button;
+        button.ContextMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        button.ContextMenu.IsOpen = true;
+    }
+
+    private void RequestPalette(object sender,RoutedEventArgs e)
+    {
+        if (PaletteRequested != null) PaletteRequested();
+        else Palette.Focus();
+    }
+
+    private void QuickSelected(object sender,SelectionChangedEventArgs e)
+    {
+        if (QuickList.SelectedItem is not RecipeNode node) return;
+        if (panelsHidden && !ReferenceEquals(Steps.SelectedItem,node) && Steps.Items.Contains(node))
+            Steps.SelectedItem = node;
+        if (panelsHidden) QuickList.ScrollIntoView(node);
+    }
+
+    private void TogglePanels(object sender,RoutedEventArgs e) => SetPanelsHidden(!panelsHidden);
+
+    private void SetPanelsHidden(bool hide)
+    {
+        if (hide == panelsHidden) return;
+        if (hide)
+        {
+            imageHeight = ImageRow.Height;
+            resultsHeight = ResultsRow.Height;
+        }
+        panelsHidden = hide;
+        ImageRow.Height = hide ? new GridLength(1,GridUnitType.Star) : imageHeight;
+        ResultsRow.MinHeight = hide ? 0 : 116;
+        ResultsRow.Height = hide ? GridLength.Auto : resultsHeight;
+        DividerRow.Height = new GridLength(hide ? 0 : 4);
+        Diagnostics.Visibility = ResultsSplitter.Visibility = hide ? Visibility.Collapsed : Visibility.Visible;
+        PanelToggle.Content = hide ? "Show panels" : "Hide panels";
+        ArrangeWorkArea(WorkArea.ActualWidth);
+    }
+
+    private void WorkAreaResized(object sender, SizeChangedEventArgs e)
+    {
+        if (e.NewSize.Height > 0 && shortArea != (e.NewSize.Height < 450))
+        {
+            shortArea = e.NewSize.Height < 450;
+            InputsPanel.IsExpanded = !shortArea;
+            SetPanelsHidden(shortArea);
+        }
+        ArrangeWorkArea(e.NewSize.Width);
+    }
 
     private void ArrangeWorkArea(double width)
     {
         // On compact displays the sequence shares the lower row with run records.
-        bool compact = !FocusedInspection && width < 840;
-        bool fullImage = compact || FocusedInspection;
+        bool compact = !panelsHidden && !FocusedInspection && width < 840;
+        bool fullImage = panelsHidden || compact || FocusedInspection;
+        SequencePanel.Visibility = SequenceSplitter.Visibility = panelsHidden || FocusedInspection ? Visibility.Collapsed : Visibility.Visible;
+        QuickSteps.Visibility = panelsHidden && !FocusedInspection ? Visibility.Visible : Visibility.Collapsed;
+        if (panelsHidden && QuickList.SelectedItem != null) QuickList.ScrollIntoView(QuickList.SelectedItem);
         if (compact != (Grid.GetRow(SequencePanel) == 2)) EditCommands.IsExpanded = !compact;
         Grid.SetRow(SequencePanel, compact ? 2 : 0);
         Grid.SetRowSpan(SequencePanel, compact ? 1 : 3);

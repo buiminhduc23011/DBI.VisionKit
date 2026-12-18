@@ -52,6 +52,7 @@
         <MenuItem Header="_Run">
           <MenuItem Header="Run workspace once" InputGestureText="F5" Click="RunWorkspace" IsEnabled="{Binding IsEnabled, ElementName=RunWorkspaceButton}"/>
           <MenuItem Header="Run continuously" InputGestureText="Ctrl+F5" Click="RepeatWorkspace" IsEnabled="{Binding IsEnabled, ElementName=RepeatWorkspaceButton}"/>
+          <MenuItem Header="Cycle image sets during continuous run" x:Name="CycleWorkspaceImages" IsCheckable="True" IsChecked="True"/>
         </MenuItem>
         <MenuItem Header="_Tools">
           <MenuItem Header="Undock Home" Click="UndockHome" IsEnabled="{Binding IsVisible, ElementName=HomeTab}"/>
@@ -72,16 +73,20 @@
         <Button DockPanel.Dock="Right" x:Name="OperatorButton" Visibility="{Binding HasItems, ElementName=BlockList, Converter={StaticResource BoolToVisConverter}}" ToolTip="Switch between the active block and operator view" Content="Operator" Tag="{x:Static views:FluentIcons.Desktop}" Click="ToggleOperator" IsEnabled="False" Margin="3,4,8,4"/>
         <StackPanel Orientation="Horizontal" x:Name="FileBar" IsEnabled="{Binding IsEnabled, ElementName=WorkspaceBody}">
           <Button x:Name="HomeButton" Content="Home" Tag="{x:Static views:FluentIcons.Home}" Click="ShowHome"/>
-          <Button Content="Open" Tag="{x:Static views:FluentIcons.FolderOpen}" Click="OpenWorkspace" ToolTip="Open workspace"/>
+          <Button x:Name="OpenWorkspaceButton" Content="Open" Tag="{x:Static views:FluentIcons.FolderOpen}" Click="OpenWorkspace" ToolTip="Open workspace"/>
           <Button Content="Save" Tag="{x:Static views:FluentIcons.Save}" CommandTarget="{Binding RelativeSource={RelativeSource AncestorType=Window}}" Command="{x:Static views:MainWindow.SaveWorkspaceCommand}" ToolTip="Save workspace (Ctrl+S)"/>
+          <Button x:Name="ProjectButton" Content="Project" Tag="{x:Static views:FluentIcons.Toolbox}" Click="ShowProject" Visibility="Collapsed" ToolTip="Show or hide Project and Tool Palette"/>
         </StackPanel>
         <WrapPanel Visibility="{Binding HasItems, ElementName=BlockList, Converter={StaticResource BoolToVisConverter}}">
         <Border Width="1" Margin="9,8" Background="#51697E"/>
-        <Button x:Name="RunWorkspaceButton" Content="Run workspace" Tag="{x:Static views:FluentIcons.Play}" Background="{StaticResource StudioRun}" Click="RunWorkspace" IsEnabled="False" ToolTip="Run workspace once (F5)"/>
+        <Button x:Name="RunWorkspaceButton" Content="Run workspace   F5" Tag="{x:Static views:FluentIcons.Play}" Background="{StaticResource StudioRun}" Click="RunWorkspace" IsEnabled="False" ToolTip="Run every block in the workspace once (F5)"/>
         <Button x:Name="RepeatWorkspaceButton" Content="Continuous" Tag="{x:Static views:FluentIcons.ArrowRepeatAll}" Click="RepeatWorkspace" IsEnabled="False" ToolTip="Run workspace continuously (Ctrl+F5)"/>
-        <Button x:Name="StopWorkspaceButton" Content="Stop" Tag="{x:Static views:FluentIcons.Stop}" Background="{StaticResource StudioStop}" Click="StopWorkspace" IsEnabled="False" ToolTip="Stop workspace (Shift+F5)"/>
-        <CheckBox x:Name="CycleWorkspaceImages" Content="Cycle image sets" Foreground="White" IsChecked="True" HorizontalAlignment="Left"
-                  IsEnabled="{Binding IsEnabled, ElementName=RepeatWorkspaceButton}" VerticalAlignment="Center" Margin="9,4"/>
+        <Button x:Name="CycleOptions" Content="&#x25BE;" ContentTemplate="{x:Null}" Padding="6,2" Margin="-2,3,2,3"
+                ToolTip="Continuous run options" AutomationProperties.Name="Continuous run options"
+                IsEnabled="{Binding IsEnabled, ElementName=RepeatWorkspaceButton}" Click="OpenCycleOptions"/>
+        <Button x:Name="StopWorkspaceButton" Content="Stop" Tag="{x:Static views:FluentIcons.Stop}" Background="{StaticResource StudioStop}" Click="StopWorkspace" IsEnabled="False" ToolTip="Stop the running operation (Shift+F5)"/>
+        <TextBlock x:Name="PlaybackScope" Foreground="#D9EEFF" VerticalAlignment="Center" Margin="6,0" FontWeight="SemiBold"
+                   MaxWidth="88" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
         </WrapPanel>
       </DockPanel>
       <DockPanel DockPanel.Dock="Bottom" MinHeight="28" Background="{StaticResource StudioDark}" TextElement.Foreground="White" TextElement.FontSize="12">
@@ -122,7 +127,7 @@
        </DockPanel>
       </Expander>
     <Grid>
-    <Grid x:Name="WorkspaceBody" Margin="4,4,4,0">
+    <Grid x:Name="WorkspaceBody" Margin="4,4,4,0" SizeChanged="WorkspaceSizeChanged">
       <Grid.ColumnDefinitions>
         <ColumnDefinition x:Name="SidebarColumn" Width="196" MinWidth="160" MaxWidth="320"/>
         <ColumnDefinition Width="5"/>

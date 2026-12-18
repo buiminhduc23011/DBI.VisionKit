@@ -21,6 +21,7 @@
      <Trigger Property="Text" Value="Completed"><Setter Property="Foreground" Value="{StaticResource StudioRun}"/></Trigger>
      <Trigger Property="Text" Value="OK"><Setter Property="Foreground" Value="{StaticResource StudioRun}"/></Trigger>
      <Trigger Property="Text" Value="NG"><Setter Property="Foreground" Value="{StaticResource StudioStop}"/></Trigger>
+     <Trigger Property="Text" Value="Review"><Setter Property="Foreground" Value="#865500"/></Trigger>
      <Trigger Property="Text" Value="Faulted"><Setter Property="Foreground" Value="{StaticResource StudioStop}"/></Trigger>
      <Trigger Property="Text" Value="Skipped"><Setter Property="Foreground" Value="#956210"/></Trigger>
     </Style.Triggers>
@@ -35,11 +36,17 @@
    <Button x:Name="AdvancedSetup" Click="ExpandInspection" Content="Advanced setup" Visibility="Collapsed" ToolTip="Show tool sequence, input connections and palette"/>
    <StackPanel Orientation="Horizontal" x:Name="BlockCommands">
    <TextBlock Text="BLOCK" Style="{StaticResource StudioSection}" VerticalAlignment="Center"/>
-   <Button Content="Open" ToolTip="Open block" Click="OpenBlock"/>
-   <Button Content="Save" ToolTip="Save block" Click="SaveBlock"/>
-   <Button Content="Run block" Click="RunOnce" Background="{StaticResource StudioRun}" Foreground="White"/>
+   <Button Content="Block files  &#x25BE;" Click="BlockFilesClick" ToolTip="Open or save only this ToolBlock">
+    <Button.ContextMenu>
+     <ContextMenu>
+      <MenuItem Header="Open ToolBlock..." Click="OpenBlock"/>
+      <MenuItem Header="Save ToolBlock as..." Click="SaveBlock"/>
+     </ContextMenu>
+    </Button.ContextMenu>
+   </Button>
+   <Button Content="Run block" Click="RunOnce" Background="{StaticResource StudioAccent}" Foreground="White" ToolTip="Run this block on the current frame"/>
    <Button x:Name="RunSetButton" Content="Run set" ToolTip="Run image set" Click="RunSetClick"/>
-   <Button x:Name="RepeatButton" Content="Repeat" ToolTip="Run this block continuously" Click="RepeatClick"/>
+   <Button x:Name="RepeatButton" Content="Repeat block" ToolTip="Run only this block continuously" Click="RepeatClick"/>
    </StackPanel>
    <WrapPanel>
    <TextBlock Text="SOURCE" Style="{StaticResource StudioSection}" VerticalAlignment="Center" Margin="6,0,0,0"/>
@@ -51,6 +58,7 @@
     </ComboBox.ItemContainerStyle>
    </ComboBox>
    <Button Content="Add images" Tag="{x:Static views:FluentIcons.Image}" ContentTemplate="{StaticResource StudioLabeledIcon}" Click="ChooseImage" ToolTip="Add images to the block"/>
+   <Button x:Name="PanelToggle" Click="TogglePanels" Content="Hide panels" ToolTip="Toggle the full sequence and run results"/>
    </WrapPanel>
   </WrapPanel>
   <DockPanel DockPanel.Dock="Bottom" Background="#F4F7FA" MinHeight="24">
@@ -81,10 +89,45 @@
      <ColumnDefinition x:Name="InspectorColumn" Width="300" MinWidth="230"/>
     </Grid.ColumnDefinitions>
     <Grid.RowDefinitions>
-     <RowDefinition Height="*" MinHeight="128"/>
-     <RowDefinition Height="4"/>
-     <RowDefinition Height="0.43*" MinHeight="116"/>
+     <RowDefinition x:Name="ImageRow" Height="*" MinHeight="128"/>
+     <RowDefinition x:Name="DividerRow" Height="4"/>
+     <RowDefinition x:Name="ResultsRow" Height="0.43*" MinHeight="116"/>
     </Grid.RowDefinitions>
+    <DockPanel x:Name="QuickSteps" Grid.Row="2" Grid.ColumnSpan="3" Visibility="Collapsed" Background="White">
+     <Button DockPanel.Dock="Right" Content="Results  &#x25B4;" Click="TogglePanels" ToolTip="Show the sequence, ports and results"/>
+     <Button DockPanel.Dock="Right" x:Name="QuickAdd" Content="+ Add tool" Click="RequestPalette"/>
+     <TextBlock Text="SEQUENCE" Style="{StaticResource StudioSection}" VerticalAlignment="Center"/>
+     <ListBox x:Name="QuickList"
+              SelectionChanged="QuickSelected" DisplayMemberPath="Id" ScrollViewer.VerticalScrollBarVisibility="Disabled"
+              ScrollViewer.HorizontalScrollBarVisibility="Hidden" BorderThickness="0" AutomationProperties.Name="Quick tool selection">
+      <ListBox.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ListBox.ItemsPanel>
+      <ListBox.ItemContainerStyle>
+       <Style TargetType="ListBoxItem">
+        <Setter Property="Padding" Value="12,4"/>
+        <Setter Property="Margin" Value="3,2"/>
+        <Setter Property="Background" Value="#EDF4FA"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="ToolTip" Value="{Binding TypeId}"/>
+        <Setter Property="Template">
+         <Setter.Value>
+          <ControlTemplate TargetType="ListBoxItem">
+           <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" CornerRadius="2">
+            <ContentPresenter/>
+           </Border>
+           <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#D2E5F6"/></Trigger>
+            <Trigger Property="IsSelected" Value="True">
+             <Setter Property="Background" Value="{StaticResource StudioAccent}"/>
+             <Setter Property="Foreground" Value="White"/>
+            </Trigger>
+           </ControlTemplate.Triggers>
+          </ControlTemplate>
+         </Setter.Value>
+        </Setter>
+       </Style>
+      </ListBox.ItemContainerStyle>
+     </ListBox>
+    </DockPanel>
     <DockPanel x:Name="SequencePanel" Grid.RowSpan="3" Background="White">
      <DockPanel DockPanel.Dock="Top" Background="{StaticResource StudioHeader}">
       <TextBlock DockPanel.Dock="Right" Text="{Binding Items.Count, ElementName=Steps}" Style="{StaticResource StudioSection}"/>
@@ -229,9 +272,12 @@
       </StackPanel>
       <ScrollViewer x:Name="SetupScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
        <StackPanel Margin="6,0,6,6">
-     <TextBlock x:Name="SetupHint" TextWrapping="Wrap" Background="#E3F1FC" Foreground="#164B71" Padding="8,6" Margin="0,0,0,4"/>
+     <Expander x:Name="HintPanel" Header="Tool guide" Visibility="{Binding Visibility, ElementName=SetupHint}">
+      <TextBlock x:Name="SetupHint" TextWrapping="Wrap" Background="#E3F1FC" Foreground="#164B71" Padding="8,6" Margin="0,0,0,4"/>
+     </Expander>
      <StackPanel x:Name="InputSection">
-     <TextBlock Text="INPUTS" Style="{StaticResource StudioSection}"/>
+     <Expander x:Name="InputsPanel" Header="Inputs and connections" IsExpanded="True">
+     <StackPanel>
      <TextBlock x:Name="InputSummary" TextWrapping="Wrap" Foreground="#486377" Margin="3,6"/>
      <Grid x:Name="InputControls" Margin="0,3"/>
      <TextBlock x:Name="FixtureDistanceHint" Visibility="Collapsed" TextWrapping="Wrap" Margin="0,0,0,6"
@@ -241,13 +287,30 @@
       <Button x:Name="DisconnectInput" Content="Use default value" Click="DisconnectBlockInput" HorizontalAlignment="Left" Margin="0,4,0,0"/>
      </StackPanel>
      </StackPanel>
+     </Expander>
+     </StackPanel>
      <Button x:Name="TemplateButton" Content="Load locator template..." Click="ChooseTemplate" HorizontalAlignment="Left"/>
      <StackPanel x:Name="SettingsPanel">
       <TextBlock Text="PARAMETERS" Style="{StaticResource StudioSection}" Margin="0,4,0,2"/>
+      <Button Content="{Binding Content, ElementName=DrawRegion}" Click="StartRegion" HorizontalAlignment="Left">
+       <Button.Style>
+        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+         <Setter Property="Visibility" Value="Collapsed"/>
+         <Style.Triggers>
+          <MultiDataTrigger>
+           <MultiDataTrigger.Conditions>
+            <Condition Binding="{Binding Visibility, ElementName=DrawRegion}" Value="Visible"/>
+            <Condition Binding="{Binding Source, ElementName=Preview}" Value="{x:Null}"/>
+           </MultiDataTrigger.Conditions>
+           <Setter Property="Visibility" Value="Visible"/>
+          </MultiDataTrigger>
+         </Style.Triggers>
+        </Style>
+       </Button.Style>
+      </Button>
       <Button x:Name="DrawPolygon" Content="Draw polygon on image..." Click="StartPolygon" HorizontalAlignment="Left"/>
       <Button x:Name="DrawSearchRegion" Content="Draw search region on image..." Click="StartSearchRegion" HorizontalAlignment="Left"/>
       <Button x:Name="PickPosePoint" Content="Pick point on image..." Click="StartPosePointPick" HorizontalAlignment="Left"/>
-      <Button x:Name="DrawRegion" Content="Draw region on image..." Click="StartRegion" Margin="0,3" HorizontalAlignment="Left"/>
       <Grid x:Name="Fields" Margin="0,3"/>
       <WrapPanel x:Name="ToolSettingsActions" Margin="0,4">
        <Button x:Name="LoadToolSettings" Content="Load tool..." Click="LoadToolClick"/>
@@ -291,14 +354,62 @@
      <Grid Background="#111A23">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
       <StackPanel>
-      <TextBlock x:Name="FixtureReadout" Visibility="Collapsed" Foreground="#D3E2ED" Background="#22394E" Padding="6,3"
-                 TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
-      <WrapPanel x:Name="BlobGraphics" Visibility="Collapsed" Background="{DynamicResource {x:Static SystemColors.ControlBrushKey}}">
+      <WrapPanel x:Name="PreviewModes" Background="#22394E" TextElement.Foreground="White">
+       <WrapPanel.Style>
+        <Style TargetType="WrapPanel">
+         <Style.Triggers>
+          <DataTrigger Binding="{Binding Source, ElementName=Preview}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+         </Style.Triggers>
+        </Style>
+       </WrapPanel.Style>
+       <WrapPanel.Resources>
+        <Style TargetType="RadioButton">
+         <EventSetter Event="Click" Handler="PreviewModeClick"/>
+         <Setter Property="Foreground" Value="White"/>
+         <Setter Property="ToolTipService.ShowOnDisabled" Value="True"/>
+         <Setter Property="Template">
+          <Setter.Value>
+           <ControlTemplate TargetType="RadioButton">
+            <Border x:Name="Tile" Padding="9,4" Background="Transparent" BorderThickness="0,0,0,2" BorderBrush="Transparent">
+             <ContentPresenter/>
+            </Border>
+            <ControlTemplate.Triggers>
+             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Tile" Property="Background" Value="#36546F"/></Trigger>
+             <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Tile" Property="Background" Value="#125982"/>
+              <Setter TargetName="Tile" Property="BorderBrush" Value="#54D7FF"/>
+             </Trigger>
+             <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="#A2B5C5"/></Trigger>
+            </ControlTemplate.Triggers>
+           </ControlTemplate>
+          </Setter.Value>
+         </Setter>
+        </Style>
+       </WrapPanel.Resources>
+       <RadioButton x:Name="InputMode" Content="Input" ToolTip="Selected tool input, or source image before running"/>
+       <RadioButton x:Name="GrayMode" Content="Gray" ToolTip="Grayscale preview of the input"/>
+       <RadioButton x:Name="OutputMode" Content="Output" ToolTip="Run the tool to see its output image"/>
+       <RadioButton x:Name="BinaryMode" Content="Binary" ToolTip="Run Blob to see the binary image before filtering"/>
+       <RadioButton x:Name="MaskMode" Content="Mask" ToolTip="Run Blob to see the accepted pixels in white"/>
+       <RadioButton x:Name="OverlayMode" Content="Overlay" ToolTip="Run Blob to highlight accepted pixels on the input"/>
+       <CheckBox x:Name="ShowGraphics" Foreground="White" IsChecked="True" Margin="8,2" VerticalAlignment="Center"
+                 Content="Graphics" ToolTip="Show regions, outlines and measurements" Click="ShowGraphicsClick"/>
+       <ToggleButton x:Name="LayerButton" Visibility="{Binding Visibility, ElementName=BlobGraphics}" Padding="6,2" Margin="2"
+                     Content="Layers &#x25BE;" ToolTip="Choose Blob graphics"/>
+       <Button x:Name="DrawRegion" Content="Draw ROI" Click="StartRegion" Padding="6,2" Margin="3,2"
+               ToolTip="Draw the processing region on the image"/>
+      </WrapPanel>
+      <Popup PlacementTarget="{Binding ElementName=LayerButton}" Placement="Bottom" StaysOpen="False"
+             IsOpen="{Binding IsChecked, ElementName=LayerButton, Mode=TwoWay}">
+       <Border BorderBrush="#849BB0" BorderThickness="1" Background="White" Padding="6" TextElement.Foreground="#173750">
+      <StackPanel x:Name="BlobGraphics" Visibility="Collapsed">
        <CheckBox x:Name="ShowBlobBoundary" Content="Boundary" IsChecked="True" Click="BlobGraphicsChanged" Margin="4"/>
        <CheckBox x:Name="ShowBlobBox" Content="Image bounding box" Click="BlobGraphicsChanged" Margin="4"/>
        <CheckBox x:Name="ShowPrincipalBox" Content="Principal bounding box" Click="BlobGraphicsChanged" Margin="4"/>
        <CheckBox x:Name="ShowBlobCenter" Content="Center of mass" Click="BlobGraphicsChanged" Margin="4"/>
-      </WrapPanel>
+      </StackPanel>
+       </Border>
+      </Popup>
       </StackPanel>
       <views:ImageViewport x:Name="ImageViewer" Grid.Row="1"/>
       <Button Grid.Row="1" Content="Add inspection images..." Tag="{x:Static views:FluentIcons.Image}" ContentTemplate="{StaticResource StudioLabeledIcon}" Click="ChooseImage" Padding="12,6"
@@ -323,6 +434,8 @@
         <Image x:Name="Preview" Stretch="Fill"/>
         <Rectangle x:Name="RecordBackground" Fill="Black" Width="{Binding Width, ElementName=Surface}" Height="{Binding Height, ElementName=Surface}" Visibility="Collapsed" IsHitTestVisible="False"/>
         <Image x:Name="RecordImageLayer" Stretch="Fill" RenderOptions.BitmapScalingMode="NearestNeighbor" IsHitTestVisible="False"/>
+        <Image x:Name="MaskOverlay" Stretch="Fill" RenderOptions.BitmapScalingMode="NearestNeighbor" IsHitTestVisible="False"/>
+        <Canvas x:Name="GraphicsLayer" IsHitTestVisible="False" Width="{Binding Width, ElementName=Surface}" Height="{Binding Height, ElementName=Surface}">
         <Rectangle x:Name="SearchRegionOutline" Visibility="Collapsed" Stroke="Orange" StrokeThickness="1" StrokeDashArray="4 2" IsHitTestVisible="False" AutomationProperties.Name="Locator search region"/>
         <Rectangle x:Name="Outline" Visibility="Collapsed" Stroke="DeepSkyBlue" StrokeThickness="1" Fill="#2200BFFF" IsHitTestVisible="False"/>
         <Polygon x:Name="PolygonOutline" Visibility="Collapsed" Stroke="DeepSkyBlue" StrokeThickness="1" Fill="#2200BFFF" IsHitTestVisible="False"/>
@@ -343,6 +456,7 @@
           <TextBlock Canvas.Left="-3" Canvas.Top="19" Foreground="LimeGreen" FontSize="9" Text="Y"/>
         </Canvas>
         <Line x:Name="EdgePair" Stroke="Gold" StrokeThickness="1" Visibility="Collapsed" IsHitTestVisible="False"/>
+        </Canvas>
        </Canvas>
      </Grid>
     </TabItem>
@@ -455,8 +569,38 @@
       </ListView>
      </StackPanel></ScrollViewer>
     </TabItem>
-    <TabItem Header="Image set">
-     <ListView x:Name="SetResults" MouseDoubleClick="ReviewImage" KeyDown="ReviewImageKeyDown" AutomationProperties.Name="Image set results">
+    <TabItem x:Name="ImageSetTab" Header="Image set">
+     <DockPanel>
+      <WrapPanel DockPanel.Dock="Top" Margin="3" Background="#F2F6FA">
+       <WrapPanel.Resources>
+        <Style TargetType="RadioButton">
+         <Setter Property="FontWeight" Value="SemiBold"/>
+         <Setter Property="Template">
+          <Setter.Value>
+           <ControlTemplate TargetType="RadioButton">
+            <Border x:Name="Chip" Background="Transparent" Padding="7,4" BorderThickness="0,0,0,2" BorderBrush="Transparent">
+             <ContentPresenter/>
+            </Border>
+            <ControlTemplate.Triggers>
+             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Chip" Property="Background" Value="#DFEAF5"/></Trigger>
+             <Trigger Property="IsChecked" Value="True">
+              <Setter TargetName="Chip" Property="Background" Value="#D5E7FA"/>
+              <Setter TargetName="Chip" Property="BorderBrush" Value="#1765A7"/>
+             </Trigger>
+            </ControlTemplate.Triggers>
+           </ControlTemplate>
+          </Setter.Value>
+         </Setter>
+        </Style>
+       </WrapPanel.Resources>
+       <RadioButton x:Name="FilterAll" IsChecked="True" Tag="All"/>
+       <RadioButton x:Name="FilterNg" Tag="NG" Foreground="{StaticResource StudioStop}"/>
+       <RadioButton x:Name="FilterFault" Tag="Faulted" Foreground="{StaticResource StudioStop}" ToolTip="Image loading or tool execution failed"/>
+       <RadioButton x:Name="FilterReview" Tag="Review" Foreground="#865500" ToolTip="No conclusive verdict or a tool was skipped"/>
+       <RadioButton x:Name="FilterOk" Tag="OK" Foreground="{StaticResource StudioRun}"/>
+      </WrapPanel>
+      <Grid>
+     <ListView x:Name="SetResults" SelectionMode="Single" MouseDoubleClick="ReviewImage" KeyDown="ReviewImageKeyDown" AutomationProperties.Name="Image set results">
       <ListView.ContextMenu>
        <ContextMenu>
         <MenuItem Header="Queue as OK for teaching" Tag="OK" Click="QueueCorrection"/>
@@ -465,15 +609,22 @@
        </ContextMenu>
       </ListView.ContextMenu>
       <ListView.View><GridView>
-       <GridViewColumn Header="Image" DisplayMemberBinding="{Binding FileName}"/>
-       <GridViewColumn Header="Status" Width="86">
-        <GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Status}" Style="{StaticResource OutcomeText}"/></DataTemplate></GridViewColumn.CellTemplate>
+       <GridViewColumn Header="Result" Width="74">
+        <GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Outcome}" FontWeight="Bold" Style="{StaticResource OutcomeText}"/></DataTemplate></GridViewColumn.CellTemplate>
        </GridViewColumn>
-       <GridViewColumn Header="Result" Width="480">
+       <GridViewColumn Header="Image" Width="158">
+        <GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding FileName}" TextTrimming="CharacterEllipsis" ToolTip="{Binding FileName}"/></DataTemplate></GridViewColumn.CellTemplate>
+       </GridViewColumn>
+       <GridViewColumn Header="Execution" Width="96" DisplayMemberBinding="{Binding Status}"/>
+       <GridViewColumn Header="Details" Width="205">
         <GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Detail}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Detail}"/></DataTemplate></GridViewColumn.CellTemplate>
        </GridViewColumn>
       </GridView></ListView.View>
      </ListView>
+     <TextBlock x:Name="EmptyResults" Margin="6,24,6,0" HorizontalAlignment="Center" VerticalAlignment="Center"
+                Foreground="#455D74" TextWrapping="Wrap" IsHitTestVisible="False"/>
+      </Grid>
+     </DockPanel>
     </TabItem>
     </TabControl>
    </Grid>

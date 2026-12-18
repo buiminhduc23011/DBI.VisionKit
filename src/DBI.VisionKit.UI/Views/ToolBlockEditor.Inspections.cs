@@ -46,6 +46,7 @@ public partial class ToolBlockEditor
     internal void ShowSequence()
     {
         if (!FocusedInspection) return;
+        SetPanelsHidden(false);
         AdvancedSetup.Visibility = Visibility.Collapsed;
         BlockCommands.Visibility = SequencePanel.Visibility = SequenceSplitter.Visibility =
             InputSection.Visibility = OutputsTab.Visibility = Visibility.Visible;

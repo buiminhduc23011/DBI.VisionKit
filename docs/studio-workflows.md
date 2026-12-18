@@ -22,6 +22,34 @@ The comparison uses public VisionPro 10 documentation and HIKROBOT's VisionMaste
 | Operation | A production run needs a separate view of the workspace outcome. | Offer a read-only presentation of the active block image and workspace cycle totals. Never infer OK from successful execution. Distinguish fault, cancellation and undetermined results. |
 | Keyboard | Editing and running have different scopes. | Expose shortcuts in menus and tips. Keep Stop available during playback. Verify shortcuts cannot start overlapping runs. |
 
+## Inspect processing stages
+
+Select a tool in the sequence. The view strip above the image follows that tool. **Input** shows its incoming frame after a run, falling back to the source before the tool has a record. **Gray** previews the same input in grayscale. **Output** appears for tools such as Threshold, Smooth and Morphology. Run the tool or block to enable result views.
+
+For Blob, draw the inspection region, run the tool and compare the following views.
+
+| View | What to check |
+| --- | --- |
+| Binary | White pixels form the foreground before Blob filtering. Check threshold and polarity here. |
+| Mask | Only accepted components remain white. Check size filters here. |
+| Overlay | Green fill marks accepted pixels on the input image, preserving holes and the region offset. |
+
+**Graphics** toggles measurement marks and outlines. It defaults off for Binary and Mask. Use **Save with graphics** to include the colored overlay. The raw save action in Overlay saves the input pixels. Switching views leaves the recipe unchanged.
+
+![Input, Binary, Mask and Overlay on the sample flange](studio/blob-preview.png)
+
+## Image set review
+
+[Cognex QuickBuild](https://docs.cognex.com/vpromx_1000/web/en/visionpro/Content/Topics/users-guide/quickbuild/acquire-from-imagedatabase.htm) associates image databases with individual ToolBlocks. [MVTec MERLIC](https://www.mvtec.com/products/merlic/features-tools) emphasizes a large image view during configuration. VisionKit keeps the review list under the active block image so that a user can inspect a subset without changing the source or opening another window. The filters and verdict rules are VisionKit design choices.
+
+1. Open the Flange sample and choose **Run set**. **Image set** opens after completion. The three sample images should produce two OK results and one NG.
+2. Select **NG** and press Enter on the oversize row or double-click it. This opens the source image. Run the block again for fresh overlays. The filter only changes the table, so the frame picker still navigates the full set.
+3. Select **All** to return to the complete list. Each image counts once, even after a rerun. Changing sources clears the list and resets the filter.
+
+**Execution** describes processing. A completed run can produce **NG**. **Review** indicates a missing or inconclusive verdict or a skipped inspection tool. **Faulted** includes unreadable files and execution errors. The table stores the latest result per source index, not a recording of live camera frames.
+
+![Flange example showing completed inspections with both OK and NG results](studio/image-set-review.png)
+
 ## Layout and order of work
 
 1. Build shared WPF chrome, Home, workspace commands and navigation. Provide a reproducible, clearly labelled synthetic part inspection alongside the existing Caliper example.

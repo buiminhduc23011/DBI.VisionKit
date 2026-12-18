@@ -181,6 +181,7 @@ public partial class ToolBlockEditor : UserControl
     private void ImageRecordChanged(object sender, SelectionChangedEventArgs e)
     {
         if (ImageRecords.SelectedItem == null) return;
+        if (!ReferenceEquals(ImageRecords.SelectedItem,SelectedStep)) ResetPreviewMode();
         CancelRegion();
         DrawRunRegion(Steps.SelectedItem as RecipeNode);
     }
@@ -207,7 +208,7 @@ public partial class ToolBlockEditor : UserControl
         HistogramData.ItemsSource = display?.Bins;
         if (display != null) DrawHistogram(display);
         HistogramTab.Visibility = HistogramData.ItemsSource == null ? Visibility.Collapsed : Visibility.Visible;
-        var record = ImageRecords.SelectedItem as ImageRecord;
+        var record = ResolvePreview(ImageRecords.SelectedItem as ImageRecord,node);
         var displayedNode = record == InputImage ? null : record?.Node ?? node;
         var profile = displayedNode == null ? null : caliperProfiles.GetValueOrDefault(displayedNode.Id);
         CaliperProfileTab.Visibility = profile == null ? Visibility.Collapsed : Visibility.Visible;
@@ -219,6 +220,8 @@ public partial class ToolBlockEditor : UserControl
         var outputImage = record?.Node is {} outputNode && record.Label.EndsWith(".OutputImage",StringComparison.Ordinal) &&
             fixtureImages.TryGetValue(outputNode.Id,out var outputFrame) ? outputFrame.Pixels : null;
         var displayedImage = outputImage ?? inputImage;
+        if (GrayMode.IsChecked == true)
+            displayedImage = Grayscale(inputImage ?? nativeGray16 ?? sourceGray8 ?? Preview.Source as System.Windows.Media.Imaging.BitmapSource);
         object? selectedLayer = (object?)record?.Mask ?? displayedImage;
         if (!ReferenceEquals(RecordImageLayer.Tag,selectedLayer))
         {
@@ -249,7 +252,7 @@ public partial class ToolBlockEditor : UserControl
         if (record == InputImage) node = null;
         if (record?.Node is {} recorded) node = recorded;
         Pose2D? fixture = null;
-        if (inputImage != null && node != null && inputImages.TryGetValue(node.Id,out var inputImageInfo)) fixture = inputImageInfo.Pose;
+        if ((inputImage != null || record?.Mask != null) && node != null && inputImages.TryGetValue(node.Id,out var inputImageInfo)) fixture = inputImageInfo.Pose;
         else if (node != null && fixtureImages.TryGetValue(node.Id,out var output)) fixture = output.Pose;
         else if ((record == InputImage || node?.TypeId == "dbi.frame") && imageLink?.Fixture == true && imagePath != null)
             fixture = sourcePose;
@@ -356,14 +359,14 @@ public partial class ToolBlockEditor : UserControl
 
     private void ShowFixtureAxes(Pose2D? fixture)
     {
-        FixtureAxes.Visibility = FixtureReadout.Visibility = fixture.HasValue ? Visibility.Visible : Visibility.Collapsed;
-        if (fixture is not {} pose) return;
+        FixtureAxes.Visibility = fixture.HasValue ? Visibility.Visible : Visibility.Collapsed;
+        if (fixture is not {} pose) { ImageViewer.FixtureReadout.Text = ""; return; }
         var transform = Media.Matrix.Identity;
         transform.Scale(pose.Scale,pose.Scale);
         transform.Rotate(pose.AngleDegrees);
         transform.Translate(pose.X + 0.5,pose.Y + 0.5);
         FixtureAxes.RenderTransform = new Media.MatrixTransform(transform);
-        FixtureReadout.Text = $"Origin ({pose.X:G6}, {pose.Y:G6}) px    Rotation {pose.AngleDegrees:G6}°    Scale {pose.Scale:G6}";
+        ImageViewer.FixtureReadout.Text = $"Origin ({pose.X:G6}, {pose.Y:G6}) px    Rotation {pose.AngleDegrees:G6}°    Scale {pose.Scale:G6}";
     }
 
     private void DrawHistogram(HistogramDisplay display)
@@ -877,7 +880,43 @@ public partial class ToolBlockEditor : UserControl
         data.CopyTo(region);
         return full;
     }
-    internal sealed record ImageRun(int Index, string FileName, string Status, string Detail);
+    internal sealed record ImageRun(int Index, string FileName, string Status, string Detail, string Outcome);
+
+    private void InitializeImageReview()
+    {
+        SetResults.ItemsSource = imageResults;
+        RadioButton[] filters = [FilterAll,FilterNg,FilterFault,FilterReview,FilterOk];
+        var counts = filters.ToDictionary(button => (string)button.Tag,_ => 0);
+        void UpdateSummary()
+        {
+            counts["All"] = imageResults.Count;
+            foreach (var button in filters)
+                button.Content = $"{button.Tag}  {counts[(string)button.Tag]}";
+            EmptyResults.Visibility = SetResults.HasItems ? Visibility.Collapsed : Visibility.Visible;
+            EmptyResults.Text = imageResults.Count == 0 ? "Choose an image source and select Run set." :
+                "No matching images. Select All to see every result.";
+        }
+        foreach (var button in filters)
+            button.Checked += (_,_) =>
+            {
+                SetResults.Items.Filter = button == FilterAll ? null : item => ((ImageRun)item).Outcome == (string)button.Tag;
+                UpdateSummary();
+            };
+        imageResults.CollectionChanged += (_,change) =>
+        {
+            if (change.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Reset)
+            {
+                foreach (var key in counts.Keys) counts[key] = 0;
+                FilterAll.IsChecked = true;
+            }
+            if (change.OldItems != null)
+                foreach (ImageRun row in change.OldItems) counts[row.Outcome]--;
+            if (change.NewItems != null)
+                foreach (ImageRun row in change.NewItems) counts[row.Outcome]++;
+            UpdateSummary();
+        };
+        UpdateSummary();
+    }
 
     public ToolBlockEditor() : this(new ObservableCollection<ImageSet>()) { }
 
@@ -891,7 +930,7 @@ public partial class ToolBlockEditor : UserControl
         ImageViewer.RecordHost.Content = ImageRecords;
         ImageViewer.ImageSurface = Surface;
         SourceSet.ItemsSource = imageSets;
-        SetResults.ItemsSource = imageResults;
+        InitializeImageReview();
         Unloaded += (_, _) => { CancelElectricRun(); repeating?.Cancel(); CloseResultWindows(); };
         Palette.ItemsSource = new PaletteEntry[] {
             new("Image source", "dbi.frame"), new("Blob", "dbi.blob"), new("Pattern locator", "dbi.locate"),
@@ -929,7 +968,7 @@ public partial class ToolBlockEditor : UserControl
     {
         ClearCalibrationPreview();
         InvalidateRecords();
-        Steps.ItemsSource = recipe.Nodes.ToArray();
+        QuickList.ItemsSource = Steps.ItemsSource = recipe.Nodes.ToArray();
         var previousPort = OutputSource.SelectedItem as OutputPort;
         var ports = recipe.Nodes.SelectMany(node => Describe(node).Outputs.Select(port => new OutputPort(node.Id,port.Id))).ToArray();
         OutputSource.ItemsSource = ports;
@@ -1434,6 +1473,8 @@ public partial class ToolBlockEditor : UserControl
 
     private void StepSelected(object sender, SelectionChangedEventArgs e)
     {
+        QuickList.SelectedItem = Steps.SelectedItem;
+        ResetPreviewMode();
         CancelElectricRun();
         ElectricMode.IsChecked = false;
         CancelRegion();
@@ -1444,6 +1485,8 @@ public partial class ToolBlockEditor : UserControl
             InputControls.Children.Clear();
             var node = Steps.SelectedItem as RecipeNode;
             if (FocusedInspection && (!IsSingleInspection || node != null && node != recipe.Nodes[^1])) ShowSequence();
+            if (shortArea && node != null)
+                InputsPanel.IsExpanded = Describe(node).Inputs.Any(port => !recipe.Links.Any(link => link.ToNode == node.Id && link.ToPort == port.Id));
             RefreshBlockInputBinding();
             StepName.Text = node?.Id ?? "";
             ElectricMode.IsEnabled = node != null && node.TypeId != "dbi.frame";
@@ -1575,7 +1618,7 @@ public partial class ToolBlockEditor : UserControl
         nativeGray16 = null;
         sourceGray8 = null;
         sourcePose = default;
-        Preview.Source = null;
+        ClearPreviewPixels();
         ImageViewer.SetSampleImage(null);
         FramePicker.ItemsSource = null;
         FramePicker.Tag = null;
@@ -1645,7 +1688,7 @@ public partial class ToolBlockEditor : UserControl
         sourceGray8 = null;
         ImageViewer.SetSampleImage(null);
         sourcePose = default;
-        Preview.Source = null;
+        ClearPreviewPixels();
         FrameLabel.Text = $"{index + 1} / {files.Count}   {Path.GetFileName(path)}";
         FrameLabel.ToolTip = path;
         PreviousFrame.IsEnabled = index > 0;
@@ -1800,6 +1843,18 @@ public partial class ToolBlockEditor : UserControl
     private async void RunOnce(object sender, RoutedEventArgs e) => await StartPlayback(Playback.Once);
 
     private CancellationTokenSource? repeating;
+    internal event Action? PlaybackChanged;
+    internal event Action? PaletteRequested;
+    internal bool IsPlaying => repeating != null;
+    internal void StopPlayback() => repeating?.Cancel();
+    internal Action CurrentStop
+    {
+        get
+        {
+            var session = repeating;
+            return () => { if (session == repeating) StopPlayback(); };
+        }
+    }
     private void StopClick(object sender, RoutedEventArgs e) => repeating?.Cancel();
 
     private enum Playback { Once, Set, Continuous }
@@ -1812,6 +1867,7 @@ public partial class ToolBlockEditor : UserControl
         if (repeating != null) return;
         using var stop = new CancellationTokenSource();
         repeating = stop;
+        PlaybackChanged?.Invoke();
         StopButton.Visibility = Visibility.Visible;
         CancelElectricRun();
         EditorDock.IsEnabled = false;
@@ -1826,6 +1882,7 @@ public partial class ToolBlockEditor : UserControl
             StopButton.Visibility = Visibility.Collapsed;
             repeating = null;
             EditorDock.IsEnabled = true;
+            PlaybackChanged?.Invoke();
         }
     }
 
@@ -1893,11 +1950,11 @@ public partial class ToolBlockEditor : UserControl
                     imagePath = null;
                     nativeGray16 = null;
                     sourceGray8 = null;
-                    Preview.Source = null;
+                    ClearPreviewPixels();
                     ImageViewer.SetSampleImage(null);
                     ClearCalibrationPreview();
                 }
-                if (targetId == null) RecordImage(index,files[index],"Faulted",ex.Message);
+                if (targetId == null) RecordImage(index,files[index],"Faulted",ex.Message,"Faulted");
                 Status.Text = ex.Message;
                 status = GraphRunStatus.Faulted;
                 if (playback != Playback.Set) return status;
@@ -1917,7 +1974,7 @@ public partial class ToolBlockEditor : UserControl
             }
             catch (InvalidDataException ex)
             {
-                if (targetId == null) RecordImage(index,files[index],"Faulted",ex.Message);
+                if (targetId == null) RecordImage(index,files[index],"Faulted",ex.Message,"Faulted");
                 Status.Text = ex.Message;
                 status = GraphRunStatus.Faulted;
                 if (playback != Playback.Set) return status;
@@ -2085,13 +2142,20 @@ public partial class ToolBlockEditor : UserControl
             var measurements = records.Where(r => block.Nodes.Any(step => step.Id == r.Step && step.TypeId != "dbi.frame"))
                 .Select(r => $"{r.Step}: {r.Detail}");
             var detail = verdicts.Length > 0 ? string.Join(", ",verdicts) : string.Join(", ",measurements);
+            var outcome = result.Status == GraphRunStatus.Faulted ? "Faulted" :
+                WorkspaceRunHistory.Result(result.Status,records.SelectMany(row => row.Verdicts ?? []),!WorkspaceRunHasSkippedTools);
             RecordImage(index,files[index],result.Status.ToString(),
-                fault is null ? detail : $"{fault.Step}: {fault.Detail}");
+                fault is null ? detail : $"{fault.Step}: {fault.Detail}",outcome == "Undetermined" ? "Review" : outcome);
             if (result.Status == GraphRunStatus.Faulted && playback != Playback.Set) return status;
             index = (index + 1) % files.Count;
         } while (!token.IsCancellationRequested && (playback == Playback.Continuous || playback == Playback.Set && runs < files.Count));
         if (playback == Playback.Set && !token.IsCancellationRequested)
-            Status.Text = $"Inspected {runs} images. Faulted: {imageResults.Count(r => r.Status == "Faulted")}.";
+        {
+            ImageSetTab.IsSelected = true;
+            SetPanelsHidden(false);
+            Status.Text = $"Inspected {runs} images. Faulted: {imageResults.Count(r => r.Status == "Faulted")}. " +
+                $"NG: {imageResults.Count(r => r.Outcome == "NG")}. Double-click a row or press Enter to review.";
+        }
         if (token.IsCancellationRequested) Status.Text += Environment.NewLine + "Stopped";
         return token.IsCancellationRequested ? GraphRunStatus.Cancelled : status;
     }
@@ -2112,9 +2176,9 @@ public partial class ToolBlockEditor : UserControl
         _ => value?.ToString() ?? ""
     };
 
-    private void RecordImage(int index,string path,string status,string detail)
+    private void RecordImage(int index,string path,string status,string detail,string outcome)
     {
-        var row = new ImageRun(index,Path.GetFileName(path),status,detail);
+        var row = new ImageRun(index,Path.GetFileName(path),status,detail,outcome);
         var existing = imageResults.FirstOrDefault(r => r.Index == index);
         if (existing == null) imageResults.Add(row);
         else imageResults[imageResults.IndexOf(existing)] = row;
@@ -2148,7 +2212,7 @@ public partial class ToolBlockEditor : UserControl
     internal const string Filter = "VisionKit ToolBlock|*.vision.json|JSON|*.json";
     private async void OpenBlock(object sender, RoutedEventArgs e)
     {
-        var dialog = new OpenFileDialog { Filter = Filter };
+        var dialog = new OpenFileDialog { Filter = Filter, Title = "Open ToolBlock" };
         if (dialog.ShowDialog(Window.GetWindow(this)) == true) await Busy(() => LoadBlock(dialog.FileName));
     }
 
@@ -2169,7 +2233,7 @@ public partial class ToolBlockEditor : UserControl
 
     private async void SaveBlock(object sender, RoutedEventArgs e)
     {
-        var dialog = new SaveFileDialog { Filter = Filter, DefaultExt = ".vision.json" };
+        var dialog = new SaveFileDialog { Filter = Filter, DefaultExt = ".vision.json", Title = "Save ToolBlock as" };
         if (dialog.ShowDialog(Window.GetWindow(this)) == true) await Busy(() => SaveTo(dialog.FileName));
     }
 

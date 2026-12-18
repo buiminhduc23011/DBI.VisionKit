@@ -202,6 +202,37 @@ public partial class MainWindow
 
     private GridLength sidebarWidth = new(196);
 
+    private bool narrowWorkspace;
+    private bool widePanelOpen = true;
+
+    private void WorkspaceSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        var narrow = e.NewSize.Width < 1080;
+        if (narrow != narrowWorkspace)
+        {
+            if (narrow) widePanelOpen = ShowSidebar.IsChecked;
+            ShowSidebar.IsChecked = !narrow && widePanelOpen;
+            narrowWorkspace = narrow;
+        }
+        OpenWorkspaceButton.Visibility = narrowWorkspace ? Visibility.Collapsed : Visibility.Visible;
+        UpdateSidebar();
+    }
+
+    private void ShowProject(object sender,RoutedEventArgs e)
+    {
+        ShowSidebar.IsChecked = SidebarTabs.Visibility != Visibility.Visible;
+        ToggleSidebar(sender,e);
+        if (ShowSidebar.IsChecked) SidebarTabs.SelectedIndex = 0;
+    }
+
+    private void ShowToolPalette()
+    {
+        ShowSidebar.IsChecked = true;
+        UpdateSidebar();
+        SidebarTabs.SelectedItem = WorkspacePaletteTab;
+        ToolSearch.Focus();
+    }
+
     private void ToggleSidebar(object sender, RoutedEventArgs e)
     {
         if (ShowSidebar.IsChecked) ActiveEditor?.ShowSequence();
@@ -214,6 +245,7 @@ public partial class MainWindow
         InspectionHeading.Text = BlockList.HasItems ? "Add inspection to workspace" : "New inspection";
         var available = !HomeTab.IsSelected || BlockList.HasItems || AcquisitionDevices.HasItems;
         ShowSidebar.IsEnabled = available;
+        ProjectButton.Visibility = available && (narrowWorkspace || !ShowSidebar.IsChecked) ? Visibility.Visible : Visibility.Collapsed;
         var show = ShowSidebar.IsChecked && ActiveEditor?.FocusedInspection != true && available;
         if (!show && SidebarColumn.Width.Value > 0) sidebarWidth = SidebarColumn.Width;
         if (!show || SidebarColumn.Width.Value == 0)
@@ -263,6 +295,50 @@ public partial class MainWindow
         DragDrop.DoDragDrop(WorkspacePalette, new DataObject(typeof(ToolBlockEditor.PaletteEntry), tool), DragDropEffects.Copy);
     }
 
+    private void OpenCycleOptions(object sender,RoutedEventArgs e)
+    {
+        var item = new MenuItem { Header = "Cycle image sets",IsCheckable = true,IsChecked = CycleWorkspaceImages.IsChecked };
+        item.Click += (_,_) => CycleWorkspaceImages.IsChecked = item.IsChecked;
+        var menu = new ContextMenu { PlacementTarget = CycleOptions,Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        menu.Items.Add(item);
+        menu.IsOpen = true;
+    }
+
+    private TabItem[] RunningBlocks() => WorkspaceTabs.Items.OfType<TabItem>()
+        .Where(tab => tab.Tag is ToolBlockEditor { IsPlaying: true }).ToArray();
+
+    private void RefreshPlayback()
+    {
+        if (workspaceRun != null) return;
+        var blocks = RunningBlocks();
+        RunWorkspaceButton.IsEnabled = RepeatWorkspaceButton.IsEnabled = blocks.Length == 0 && BlockList.HasItems;
+        StopWorkspaceButton.IsEnabled = blocks.Length > 0;
+        PlaybackScope.Text = blocks.Length switch
+        {
+            0 => "",
+            1 => blocks[0].Header.ToString(),
+            _ => $"{blocks.Length} blocks"
+        };
+        StopWorkspaceButton.ToolTip = blocks.Length > 1 ? "Choose a block to stop (Shift+F5)" : "Stop the running operation (Shift+F5)";
+    }
+
+    private void StopPlayback()
+    {
+        if (workspaceRun != null) { workspaceRun.Cancel(); return; }
+        var blocks = RunningBlocks();
+        if (blocks.Length == 1) ((ToolBlockEditor)blocks[0].Tag).StopPlayback();
+        if (blocks.Length < 2) return;
+        var menu = new ContextMenu { PlacementTarget = StopWorkspaceButton,Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        foreach (var block in blocks)
+        {
+            var item = new MenuItem { Header = $"Stop {block.Header}" };
+            var stop = ((ToolBlockEditor)block.Tag).CurrentStop;
+            item.Click += (_,_) => stop();
+            menu.Items.Add(item);
+        }
+        menu.IsOpen = true;
+    }
+
     protected override async void OnPreviewKeyDown(KeyEventArgs e)
     {
         base.OnPreviewKeyDown(e);
@@ -271,7 +347,7 @@ public partial class MainWindow
         if (e.IsRepeat) return;
         if (Keyboard.Modifiers == ModifierKeys.Shift)
         {
-            workspaceRun?.Cancel();
+            StopPlayback();
             return;
         }
         if (Keyboard.Modifiers is ModifierKeys.None or ModifierKeys.Control && RunWorkspaceButton.IsEnabled)
