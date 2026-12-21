@@ -18,7 +18,18 @@ public sealed record ColorRangeSettings(int RedMin = 0,int RedMax = 65535,int Gr
 public sealed class ColorRangeTool : IGraphTool
 {
     public static void Register(ToolRegistry registry) => registry.Register(
-        new("dbi.image.colorrange","1",[new("frame",PortType.Frame)],[new("outputImage",PortType.Frame)]),
+        new("dbi.image.colorrange","1",[new("frame",PortType.Frame)],
+        [
+            new("outputImage",PortType.Frame),
+            new("matchedPixels",PortType.Number),
+            new("coverage",PortType.Number,Unit:"%"),
+            new("bboxX",PortType.Number,Unit:"px"),
+            new("bboxY",PortType.Number,Unit:"px"),
+            new("bboxWidth",PortType.Number,Unit:"px"),
+            new("bboxHeight",PortType.Number,Unit:"px"),
+            new("centerX",PortType.Number,Unit:"px"),
+            new("centerY",PortType.Number,Unit:"px")
+        ]),
         () => new ColorRangeTool());
 
     public Task<IReadOnlyDictionary<string,object?>> ExecuteAsync(RecipeNode node,IReadOnlyDictionary<string,object?> inputs,CancellationToken token)
@@ -43,6 +54,38 @@ public sealed class ColorRangeTool : IGraphTool
                 new Scalar(settings.BlueMax,settings.GreenMax,settings.RedMax),mask);
         token.ThrowIfCancellationRequested();
         var frame = source.WithPixels(mask);
-        return Task.FromResult<IReadOnlyDictionary<string,object?>>(new Dictionary<string,object?> { ["outputImage"] = frame });
+
+        double matched = Cv2.CountNonZero(mask);
+        double total = (double)mask.Rows * mask.Cols;
+        double bboxX = 0, bboxY = 0, bboxWidth = 0, bboxHeight = 0, centerX = 0, centerY = 0;
+        if (matched > 0)
+        {
+            using var nonZero = new Mat();
+            Cv2.FindNonZero(mask,nonZero);
+            var bounds = Cv2.BoundingRect(nonZero);
+            bboxX = bounds.X;
+            bboxY = bounds.Y;
+            bboxWidth = bounds.Width;
+            bboxHeight = bounds.Height;
+            var moments = Cv2.Moments(mask,true);
+            if (moments.M00 > 0)
+            {
+                centerX = moments.M10 / moments.M00;
+                centerY = moments.M01 / moments.M00;
+            }
+        }
+        var outputs = new Dictionary<string,object?>
+        {
+            ["outputImage"] = frame,
+            ["matchedPixels"] = matched,
+            ["coverage"] = total > 0 ? matched * 100 / total : 0,
+            ["bboxX"] = bboxX,
+            ["bboxY"] = bboxY,
+            ["bboxWidth"] = bboxWidth,
+            ["bboxHeight"] = bboxHeight,
+            ["centerX"] = centerX,
+            ["centerY"] = centerY
+        };
+        return Task.FromResult<IReadOnlyDictionary<string,object?>>(outputs);
     }
 }

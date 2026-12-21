@@ -6,8 +6,9 @@ using System.Text;
 
 namespace DBI.VisionKit.UI.Views;
 
-internal sealed record GigECamera(string Manufacturer, string Model, string Serial, string Name, string Address, string Mac)
+internal sealed record GigECamera(string Manufacturer, string Model, string Serial, string Name, string Address, string Mac, int? UsbIndex = null)
 {
+    public bool IsUsb => UsbIndex.HasValue;
     public string Label => $"{(Name.Length > 0 ? Name : Model)} ({Address})";
 }
 
@@ -28,8 +29,10 @@ internal static class GigEVisionDiscovery
                 searches.Add(Probe(ip.Address, new IPEndPoint(new IPAddress(broadcast),3956), token));
             }
         }
+        var usb = Task.Run(() => GigECapture.UsbCameras(token),token);
         var devices = await Task.WhenAll(searches);
-        return devices.SelectMany(list => list).DistinctBy(device => device.Mac,StringComparer.OrdinalIgnoreCase).OrderBy(device => device.Label).ToArray();
+        return devices.SelectMany(list => list).Concat(await usb)
+            .DistinctBy(device => device.Mac,StringComparer.OrdinalIgnoreCase).OrderBy(device => device.Label).ToArray();
     }
 
     internal static async Task<List<GigECamera>> Probe(IPAddress local, IPEndPoint destination, CancellationToken token)

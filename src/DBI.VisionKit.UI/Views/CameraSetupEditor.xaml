@@ -8,7 +8,7 @@
    <Button x:Name="GrabFrame" IsEnabled="False" Click="Grab" ToolTip="Acquire image" AutomationProperties.Name="Acquire image" Padding="6,4">
     <Path Fill="#278342" Data="M 0,0 L 8,5 L 0,10 Z"/>
    </Button>
-   <Button Content="Auto Tune imaging" Click="TuneImaging" IsEnabled="{Binding IsEnabled,ElementName=GrabFrame}"
+   <Button x:Name="TuneImagingButton" Content="Auto Tune imaging" Click="TuneImaging" IsEnabled="{Binding IsEnabled,ElementName=GrabFrame}"
            ToolTip="Test exposure and gain on a stationary target using the current device format"/>
    <Button x:Name="Save" Content="Save as image source..." IsEnabled="False" Click="SaveFrame" Margin="4,0"/>
    </StackPanel>

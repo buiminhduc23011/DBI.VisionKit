@@ -21,6 +21,7 @@ public partial class ToolBlockEditor
     private RoiDragState? roiDrag;
     private WpfRect? roiDraft;
     private WpfRect? editableRoi;
+    private bool roiChromeWasVisible;
 
     internal WpfRect? EditableRoi => editableRoi;
 

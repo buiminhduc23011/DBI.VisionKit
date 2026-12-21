@@ -36,7 +36,7 @@ public partial class CameraSetupEditor : System.Windows.Controls.UserControl
 
     private async void RefreshProperties(object sender,RoutedEventArgs e)
     {
-        if (propertyRead != null || !Controls.IsEnabled) return;
+        if (device.IsUsb || propertyRead != null || !Controls.IsEnabled) return;
         using var stop = new CancellationTokenSource();
         propertyRead = stop;
         try
@@ -159,8 +159,18 @@ public partial class CameraSetupEditor : System.Windows.Controls.UserControl
     {
         InitializeComponent();
         this.device = device;
-        DeviceName.Text = $"GigE Vision: {device.Manufacturer} {device.Model} ({device.Address})";
-        SerialNumber.Text = device.Serial;
+        if (device.IsUsb)
+        {
+            DeviceName.Text = $"USB Video Class: {device.Name} ({device.Address})";
+            SerialNumber.Text = "USB camera";
+            PropertyTab.Visibility = Visibility.Collapsed;
+            TuneImagingButton.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            DeviceName.Text = $"GigE Vision: {device.Manufacturer} {device.Model} ({device.Address})";
+            SerialNumber.Text = device.Serial;
+        }
         this.addSource = addSource;
         saved = (settings ?? []).DistinctBy(source => source.Format).ToDictionary(source => source.Format);
     }
@@ -244,6 +254,12 @@ public partial class CameraSetupEditor : System.Windows.Controls.UserControl
         var formats = await Task.Run(() => GigECapture.Formats(device));
         Formats.ItemsSource = formats;
         Acquire.IsEnabled = formats.Length > 0;
+        if (device.IsUsb)
+        {
+            Status.Text = formats.Length == 0 ? "No supported video formats on this camera." : $"{device.Label}   Click Initialize Acquisition to grab a frame.";
+            Formats.SelectedItem = formats.Contains(previousFormat) ? previousFormat : formats.FirstOrDefault();
+            return;
+        }
         Status.Text = formats.Length == 0 ? "No supported video formats on this camera." : device.Label;
         exposureRange = null;
         try
@@ -365,8 +381,11 @@ public partial class CameraSetupEditor : System.Windows.Controls.UserControl
         catch (InvalidDataException ex) { Status.Text = ex.Message; }
     }
 
-    private async void TuneImaging(object sender,RoutedEventArgs e) => await Run(async () =>
+    private async void TuneImaging(object sender,RoutedEventArgs e)
     {
+        if (device.IsUsb) { Status.Text = "Auto Tune imaging is available for GigE Vision cameras."; return; }
+        await Run(async () =>
+        {
         var profile = ReadProfile();
         if (profile.TriggerSource != null || profile.SoftwareTrigger || profile.Region != null ||
             profile.BlackLevel != null || profile.PacketSize != null)
@@ -392,7 +411,8 @@ public partial class CameraSetupEditor : System.Windows.Controls.UserControl
         }
         catch (OperationCanceledException) { Status.Text = "Tuning cancelled."; }
         finally { acquisition = null; StopCapture.Visibility = Visibility.Collapsed; }
-    });
+        });
+    }
 
     private async void Grab(object sender,RoutedEventArgs e) => await Run(async () =>
     {

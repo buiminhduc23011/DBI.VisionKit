@@ -25,7 +25,9 @@ public partial class ToolBlockEditor
         new("dbi.appearance", "Learn normal appearance", "Compare aligned parts with known-good images.",
             "Draw a region, then use Auto Tune with at least two OK images. Inspect the heatmap on independent parts."),
         new("dbi.histogram", "Check brightness", "Histogram   /   Measure intensity within a region.",
-            "Draw a rectangle or polygon, then run the tool to inspect the intensity values.")
+            "Draw a rectangle or polygon, then run the tool to inspect the intensity values."),
+        new("dbi.image.colorrange", "Detect color", "Color range   /   Keep pixels within a sampled color range.",
+            "Click Draw ROI and drag over the target color to sample its range, then run the tool to see the color mask.")
     ];
 
     internal event Action? InspectionExpanded;
@@ -70,7 +72,9 @@ public partial class ToolBlockEditor
         if (recipe.Nodes.Count != 1 || recipe.Nodes[0].TypeId != "dbi.frame")
             throw new InvalidOperationException("Start an inspection in an empty block.");
 
-        var tool = NewTool(task.TypeId.Split('.')[1],task.TypeId);
+        string id = task.TypeId.StartsWith("dbi.image.",StringComparison.Ordinal)
+            ? task.TypeId["dbi.image.".Length..] : task.TypeId.Split('.')[1];
+        var tool = NewTool(id,task.TypeId);
         recipe.Links.Add(new RecipeLink(recipe.Nodes[0].Id,"frame",tool.Id,"frame"));
         if (task.TypeId == "dbi.caliper.center")
         {

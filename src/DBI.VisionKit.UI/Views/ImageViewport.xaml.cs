@@ -64,6 +64,8 @@ public partial class ImageViewport : DockPanel
 
     internal double Scale => transform.Matrix.M11;
     internal event Action? ScaleChanged;
+    internal event Action? GraphicsCaptureStarting;
+    internal event Action? GraphicsCaptureCompleted;
 
     private void SavePixelsClick(object sender,RoutedEventArgs e)
     {
@@ -109,13 +111,18 @@ public partial class ImageViewport : DockPanel
         surface.UpdateLayout();
         var bitmap = new RenderTargetBitmap(imageWidth,imageHeight,96,96,PixelFormats.Pbgra32);
         var view = surface.RenderTransform;
+        GraphicsCaptureStarting?.Invoke();
         try
         {
             surface.RenderTransform = Transform.Identity;
             surface.UpdateLayout();
             bitmap.Render(surface);
         }
-        finally { surface.RenderTransform = view; }
+        finally
+        {
+            surface.RenderTransform = view;
+            GraphicsCaptureCompleted?.Invoke();
+        }
         return new FormatConvertedBitmap(bitmap,PixelFormats.Bgr24,null,0);
     }
 

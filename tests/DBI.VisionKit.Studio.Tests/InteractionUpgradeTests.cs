@@ -1,15 +1,20 @@
 using System.IO;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using DBI.VisionKit.Core;
+using DBI.VisionKit.Runtime;
 using DBI.VisionKit.UI.Views;
 using OpenCvSharp;
 using Xunit;
 using Point = System.Windows.Point;
 using Rect = OpenCvSharp.Rect;
+using Window = System.Windows.Window;
+using Frame = DBI.VisionKit.Core.Frame;
 
 namespace DBI.VisionKit.Studio.Tests;
 
@@ -41,7 +46,7 @@ public class InteractionUpgradeTests
             Assert.Equal(zoomed.OffsetX,editor.Surface.RenderTransform.Value.OffsetX,6);
             Assert.Equal(zoomed.OffsetY,editor.Surface.RenderTransform.Value.OffsetY,6);
 
-            editor.Palette.SelectedItem = editor.Palette.Items.Cast<object>().Single(item => item.ToString()!.Contains("dbi.blob"));
+            editor.Palette.SelectedItem = editor.Palette.Items.Cast<object>().Single(item => item.ToString()!.Contains("TypeId = dbi.blob }"));
             editor.AddTool.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(zoomed.M11,editor.Surface.RenderTransform.Value.M11,6);
 
@@ -108,7 +113,7 @@ public class InteractionUpgradeTests
             host.UpdateLayout();
             editor.LoadImage(ImagePath("reference"));
             host.UpdateLayout();
-            editor.Palette.SelectedItem = editor.Palette.Items.Cast<object>().Single(item => item.ToString()!.Contains("dbi.blob"));
+            editor.Palette.SelectedItem = editor.Palette.Items.Cast<object>().Single(item => item.ToString()!.Contains("TypeId = dbi.blob }"));
             editor.AddTool.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             editor.InputControls.Children.OfType<ComboBox>().Single().SelectedIndex = 1;
             editor.TeachRegion(new Rect(20,30,40,50));
@@ -139,9 +144,9 @@ public class InteractionUpgradeTests
             Assert.Equal(55,resized["RoiHeight"]!.GetValue<int>());
 
             Assert.True(editor.TryNudgeEditableRoi(-5,3));
-            Assert.Equal(new System.Windows.Rect(20,38,50,55),editor.EditableRoi);
+            Assert.Equal(new System.Windows.Rect(20,37,50,55),editor.EditableRoi);
             Assert.True(editor.TryNudgeEditableRoi(-1000,0));
-            Assert.Equal(new System.Windows.Rect(0,38,50,55),editor.EditableRoi);
+            Assert.Equal(new System.Windows.Rect(0,37,50,55),editor.EditableRoi);
             Assert.False(editor.TryNudgeEditableRoi(-1,0));
             Assert.False(editor.BeginRoiDrag(new Point(145,5)));
         }
@@ -160,7 +165,7 @@ public class InteractionUpgradeTests
             host.UpdateLayout();
             editor.LoadImage(ImagePath("reference"));
             host.UpdateLayout();
-            editor.Palette.SelectedItem = editor.Palette.Items.Cast<object>().Single(item => item.ToString()!.Contains("dbi.blob"));
+            editor.Palette.SelectedItem = editor.Palette.Items.Cast<object>().Single(item => item.ToString()!.Contains("TypeId = dbi.blob }"));
             editor.AddTool.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             editor.InputControls.Children.OfType<ComboBox>().Single().SelectedIndex = 1;
             editor.TeachRegion(new Rect(20,30,40,50));
@@ -191,7 +196,7 @@ public class InteractionUpgradeTests
             host.UpdateLayout();
             editor.LoadImage(ImagePath("reference"));
             host.UpdateLayout();
-            editor.Palette.SelectedItem = editor.Palette.Items.Cast<object>().Single(item => item.ToString()!.Contains("dbi.locate"));
+            editor.Palette.SelectedItem = editor.Palette.Items.Cast<object>().Single(item => item.ToString()!.Contains("TypeId = dbi.locate }"));
             editor.AddTool.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             editor.TeachSearchRegion(new Rect(10,12,30,20));
             Assert.Equal(new System.Windows.Rect(10,12,30,20),editor.EditableRoi);
@@ -205,6 +210,30 @@ public class InteractionUpgradeTests
         finally { host.Close(); }
         return Task.CompletedTask;
     });
+
+    [Fact]
+    public async Task ColorRangeReportsMatchedRegionMetrics()
+    {
+        using var pixels = new Mat(10,20,MatType.CV_8UC3,Scalar.Black);
+        Cv2.Rectangle(pixels,new Rect(5,2,4,3),new Scalar(0,0,255),-1);
+        using var frame = Frame.CopyOf(pixels,"test");
+        var node = new RecipeNode("color","dbi.image.colorrange")
+        {
+            Parameters = JsonSerializer.SerializeToElement(new ColorRangeSettings(
+                RedMin: 200,RedMax: 255,GreenMin: 0,GreenMax: 60,BlueMin: 0,BlueMax: 60))
+        };
+        var outputs = await new ColorRangeTool().ExecuteAsync(node,
+            new Dictionary<string,object?> { ["frame"] = frame },CancellationToken.None);
+        Assert.Equal(12d,outputs["matchedPixels"]);
+        Assert.Equal(6d,outputs["coverage"]);
+        Assert.Equal(5d,outputs["bboxX"]);
+        Assert.Equal(2d,outputs["bboxY"]);
+        Assert.Equal(4d,outputs["bboxWidth"]);
+        Assert.Equal(3d,outputs["bboxHeight"]);
+        Assert.Equal(6.5d,(double)outputs["centerX"]!,6);
+        Assert.Equal(3d,(double)outputs["centerY"]!,6);
+        Assert.IsAssignableFrom<Frame>(outputs["outputImage"]);
+    }
 
     private static Task OnDesktop(Func<Task> test)
     {

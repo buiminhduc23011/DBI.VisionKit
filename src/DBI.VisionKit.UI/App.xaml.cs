@@ -7,6 +7,7 @@ using DBI.VisionKit.Tools.Caliper;
 using DBI.VisionKit.Tools.Ocr;
 using DBI.VisionKit.Tools.Pattern;
 using DBI.VisionKit.UI.ViewModels;
+using DBI.VisionKit.UI.Views;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace DBI.VisionKit.UI;
@@ -59,6 +60,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        GigECapture.CloseUsbCaptures();
         if (ServiceProvider is IDisposable disposable)
         {
             disposable.Dispose();

@@ -931,6 +931,17 @@ public partial class ToolBlockEditor : UserControl
         ImageViewer.RecordHost.Content = ImageRecords;
         ImageViewer.ImageSurface = Surface;
         ImageViewer.ScaleChanged += () => { if (roiDrag == null && editableRoi is {} box) DrawRoiOverlay(box); };
+        ImageViewer.GraphicsCaptureStarting += () =>
+        {
+            roiChromeWasVisible = RoiEditFrame.Visibility == Visibility.Visible || RoiEditHandles.Visibility == Visibility.Visible;
+            if (roiChromeWasVisible) RoiEditFrame.Visibility = RoiEditHandles.Visibility = Visibility.Collapsed;
+        };
+        ImageViewer.GraphicsCaptureCompleted += () =>
+        {
+            if (!roiChromeWasVisible) return;
+            roiChromeWasVisible = false;
+            if (editableRoi is {} box) DrawRoiOverlay(box);
+        };
         SourceSet.ItemsSource = imageSets;
         InitializeImageReview();
         Unloaded += (_, _) => { CancelElectricRun(); repeating?.Cancel(); CloseResultWindows(); };

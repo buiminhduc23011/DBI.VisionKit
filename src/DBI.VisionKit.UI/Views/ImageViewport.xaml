@@ -30,10 +30,10 @@
       <Setter Property="MinWidth" Value="26"/>
      </Style>
     </StackPanel.Resources>
-   <Button x:Name="FitButton" Content="Fit" Click="FitClick" ToolTip="Fit image to window"/>
-   <Button x:Name="ActualButton" Content="1:1" Click="ActualClick" ToolTip="One screen pixel per image pixel"/>
-   <Button Content="{x:Static views:FluentIcons.ZoomOut}" ContentTemplate="{DynamicResource StudioIcon}" ToolTip="Zoom out" Click="ZoomOut" AutomationProperties.Name="Zoom out"/>
-   <Button Content="{x:Static views:FluentIcons.ZoomIn}" ContentTemplate="{DynamicResource StudioIcon}" ToolTip="Zoom in" Click="ZoomIn" AutomationProperties.Name="Zoom in"/>
+   <Button x:Name="FitButton" Content="Fit" Click="FitClick" ToolTip="Fit image to window (F or Ctrl+0)"/>
+   <Button x:Name="ActualButton" Content="1:1" Click="ActualClick" ToolTip="One screen pixel per image pixel (Ctrl+1)"/>
+   <Button Content="{x:Static views:FluentIcons.ZoomOut}" ContentTemplate="{DynamicResource StudioIcon}" ToolTip="Zoom out (-)" Click="ZoomOut" AutomationProperties.Name="Zoom out"/>
+   <Button Content="{x:Static views:FluentIcons.ZoomIn}" ContentTemplate="{DynamicResource StudioIcon}" ToolTip="Zoom in (+)" Click="ZoomIn" AutomationProperties.Name="Zoom in"/>
    <Button x:Name="SavePixelsButton" Content="{x:Static views:FluentIcons.Save}" ContentTemplate="{DynamicResource StudioIcon}" AutomationProperties.Name="Save raw image" Click="SavePixelsClick" IsEnabled="False"
            ToolTip="Save the selected image record at its original resolution"/>
    <Button x:Name="SaveGraphicsButton" Content="{x:Static views:FluentIcons.ImageEdit}" ContentTemplate="{DynamicResource StudioIcon}" AutomationProperties.Name="Save with graphics" Click="SavePixelsClick"

@@ -104,7 +104,7 @@ internal static partial class GigECapture
         finally { g_object_unref(camera); }
     }
 
-    internal static string[] Formats(GigECamera device) => WithCamera(device,camera =>
+    internal static string[] Formats(GigECamera device) => device.IsUsb ? ["Default"] : WithCamera(device,camera =>
     {
         var list = arv_camera_dup_available_pixel_formats_as_strings(camera,out var count,out var error);
         Check(error);
@@ -388,7 +388,8 @@ internal static partial class GigECapture
             throw new InvalidDataException($"Camera applied {level} {applied}. Enter a supported value.");
     }
 
-    internal static BitmapSource Acquire(CameraSource profile,CancellationToken token = default) => WithCamera(profile.Device,camera =>
+    internal static BitmapSource Acquire(CameraSource profile,CancellationToken token = default) =>
+        profile.Device.UsbIndex is int usb ? AcquireUsb(usb,token) : WithCamera(profile.Device,camera =>
     {
         token.ThrowIfCancellationRequested();
         arv_camera_set_pixel_format_from_string(camera,profile.Format,out var error);
