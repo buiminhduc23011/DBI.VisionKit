@@ -41,10 +41,10 @@
    </StackPanel>
    <ContentPresenter x:Name="RecordHost"/>
   </DockPanel>
-  <Canvas x:Name="Viewport" Background="Transparent" ClipToBounds="True"
-          ToolTip="Scroll to zoom. Drag with the middle mouse button to pan."
+  <Canvas x:Name="Viewport" Background="Transparent" ClipToBounds="True" Focusable="True" FocusVisualStyle="{x:Null}"
+          ToolTip="Scroll to zoom. Drag with the middle button or hold Space and drag to pan. F or Ctrl+0 fits the image; Ctrl+1 shows 1:1."
           SizeChanged="ViewportResized" PreviewMouseWheel="Wheel" PreviewMouseDown="StartPan"
           PreviewMouseMove="MovePointer" PreviewMouseUp="EndPan" LostMouseCapture="CaptureLost"
-          MouseLeave="PointerLeft"/>
+          MouseLeave="PointerLeft" KeyDown="ViewportKeyDown" KeyUp="ViewportKeyUp"/>
 
 </DockPanel>

@@ -209,6 +209,7 @@ public partial class ToolBlockEditor : UserControl
         if (display != null) DrawHistogram(display);
         HistogramTab.Visibility = HistogramData.ItemsSource == null ? Visibility.Collapsed : Visibility.Visible;
         var record = ResolvePreview(ImageRecords.SelectedItem as ImageRecord,node);
+        UpdateRoiEditor(node,record);
         var displayedNode = record == InputImage ? null : record?.Node ?? node;
         var profile = displayedNode == null ? null : caliperProfiles.GetValueOrDefault(displayedNode.Id);
         CaliperProfileTab.Visibility = profile == null ? Visibility.Collapsed : Visibility.Visible;
@@ -929,6 +930,7 @@ public partial class ToolBlockEditor : UserControl
         staging.Children.Remove(ImageRecords);
         ImageViewer.RecordHost.Content = ImageRecords;
         ImageViewer.ImageSurface = Surface;
+        ImageViewer.ScaleChanged += () => { if (roiDrag == null && editableRoi is {} box) DrawRoiOverlay(box); };
         SourceSet.ItemsSource = imageSets;
         InitializeImageReview();
         Unloaded += (_, _) => { CancelElectricRun(); repeating?.Cancel(); CloseResultWindows(); };

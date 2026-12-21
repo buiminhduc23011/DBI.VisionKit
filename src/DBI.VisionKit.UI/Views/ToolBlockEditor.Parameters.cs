@@ -388,8 +388,8 @@ public partial class ToolBlockEditor
                         polarity.IsEnabled = blur.IsEnabled;
                         Commit();
                     };
-                    Field("MinArea","Minimum area (px²)",100d);
-                    Field("MaxArea","Maximum area (px²)",100000d);
+                    Field("MinArea","Minimum area (pxÂ²)",100d);
+                    Field("MaxArea","Maximum area (pxÂ²)",100000d);
                 }
                 var useRoi = new CheckBox { Content = "Use image region", Margin = new Thickness(0,8,0,0),
                     IsChecked = bool.TryParse(data["UseRoi"]?.ToString(),out bool enabled) && enabled };
@@ -720,11 +720,22 @@ public partial class ToolBlockEditor
 
     private void RegionKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape && (drawingRegion || pickCalibrationPoint != null))
+        if (e.Key == Key.Escape && (drawingRegion || pickCalibrationPoint != null || roiDrag != null))
         {
+            bool roiEdit = roiDrag != null;
             CancelRegion();
             DrawRunRegion(Steps.SelectedItem as RecipeNode);
-            Status.Text = "Region selection cancelled.";
+            Status.Text = roiEdit ? "ROI edit cancelled." : "Region selection cancelled.";
+            e.Handled = true;
+            return;
+        }
+        if (roiDrag == null && !drawingRegion && polygonDraft == null && pickCalibrationPoint == null &&
+            Surface.IsKeyboardFocusWithin && editableRoi != null && e.Key is Key.Left or Key.Right or Key.Up or Key.Down)
+        {
+            int step = (Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? 10 : 1;
+            int dx = e.Key == Key.Left ? -step : e.Key == Key.Right ? step : 0;
+            int dy = e.Key == Key.Up ? -step : e.Key == Key.Down ? step : 0;
+            if (!TryNudgeEditableRoi(dx,dy)) Status.Text = "ROI is already at the image edge.";
             e.Handled = true;
             return;
         }
@@ -797,6 +808,11 @@ public partial class ToolBlockEditor
             e.Handled = true;
             return;
         }
+        if (!drawingRegion && BeginRoiDrag(e.GetPosition(Surface)))
+        {
+            e.Handled = true;
+            return;
+        }
         if (!drawingRegion) return;
         if (polygonDraft != null)
         {
@@ -835,22 +851,38 @@ public partial class ToolBlockEditor
 
     private void MoveRegion(object sender, MouseEventArgs e)
     {
+        if (roiDrag != null)
+        {
+            UpdateRoiDrag(e.GetPosition(Surface));
+            e.Handled = true;
+            return;
+        }
+        var cursor = e.GetPosition(Surface);
         if (polygonDraft is { Count: > 0 })
         {
-            var cursor = e.GetPosition(Surface);
             ShowPolygon(polygonDraft.Append(new Point2d(cursor.X - 0.5,cursor.Y - 0.5)));
+            Status.Text = $"Polygon  {polygonDraft.Count + 1} vertices   Double-click or press Enter to finish, Esc cancels.";
         }
         if (regionStart is {} start)
         {
-            var end = e.GetPosition(Surface);
+            var end = cursor;
+            var box = Selection(end);
             if (RotatedRegionTeachingPose() is {} pose)
                 ShowFixtureDrag(new(start.X,start.Y),new(end.X,end.Y),pose);
-            else ShowOutline(Selection(end));
+            else ShowOutline(box);
+            Status.Text = $"{(drawingSearchRegion ? "Search region" : "Region")}  X {box.X}  Y {box.Y}  W {box.Width}  H {box.Height} px   (release to apply, Esc cancels)";
         }
+        else if (!drawingRegion && polygonDraft == null) UpdateRoiHoverCursor(cursor);
     }
 
     private void EndRegion(object sender, MouseButtonEventArgs e)
     {
+        if (roiDrag != null)
+        {
+            FinishRoiDrag(e.GetPosition(Surface));
+            e.Handled = true;
+            return;
+        }
         if (!regionStart.HasValue) return;
         var start = regionStart.Value;
         var end = e.GetPosition(Surface);
@@ -861,7 +893,11 @@ public partial class ToolBlockEditor
         Try(() => { if (search) TeachSearchRegion(box); else if (pose is {} rotated) TeachFixtureDrag(new(start.X,start.Y),new(end.X,end.Y),rotated); else TeachRegion(box); });
     }
 
-    private void ReleaseRegion(object sender, MouseEventArgs e) => CancelRegion();
+    private void ReleaseRegion(object sender, MouseEventArgs e)
+    {
+        CancelRegion();
+        UpdateRoiEditor(Steps.SelectedItem as RecipeNode,ImageRecords.SelectedItem as ImageRecord);
+    }
 
     private void CancelRegion()
     {
@@ -869,6 +905,10 @@ public partial class ToolBlockEditor
         drawingRegion = false;
         drawingSearchRegion = false;
         polygonDraft = null;
+        roiDrag = null;
+        roiDraft = null;
+        editableRoi = null;
+        HideRoiOverlay();
         PolygonOutline.Visibility = Visibility.Collapsed;
         regionStart = null;
         Surface.Cursor = null;

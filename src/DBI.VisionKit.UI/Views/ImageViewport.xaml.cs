@@ -16,6 +16,9 @@ public partial class ImageViewport : DockPanel
     private readonly MatrixTransform transform = new();
     private bool fit = true;
     private Point? drag;
+    private MouseButton? panButton;
+    private int viewWidth;
+    private int viewHeight;
     private readonly byte[] pixel = new byte[8];
     private BitmapSource? sampleImage;
     private Int32Rect sampleBounds;
@@ -31,13 +34,36 @@ public partial class ImageViewport : DockPanel
         sampleBounds = bounds;
         this.fixture = fixture;
         this.calibration = calibration;
-        imageWidth = width == 0 ? image?.PixelWidth ?? 0 : width;
-        imageHeight = height == 0 ? image?.PixelHeight ?? 0 : height;
+        int nextWidth = width == 0 ? image?.PixelWidth ?? 0 : width;
+        int nextHeight = height == 0 ? image?.PixelHeight ?? 0 : height;
+        bool resetView = image != null && (viewWidth != nextWidth || viewHeight != nextHeight || viewWidth <= 0 || viewHeight <= 0);
+        if (image != null)
+        {
+            viewWidth = nextWidth;
+            viewHeight = nextHeight;
+        }
+        imageWidth = nextWidth;
+        imageHeight = nextHeight;
         Dimensions.Text = image == null ? "" : $"{imageWidth} \u00d7 {imageHeight}";
         ScaleLabel.Visibility = image == null ? Visibility.Collapsed : Visibility.Visible;
         SavePixelsButton.IsEnabled = image != null;
-        RefreshPointer();
+        if (image == null)
+        {
+            RefreshPointer();
+            return;
+        }
+        // Keep the user's zoom and pan while the same-size frame is refreshed, redrawn,
+        // or re-previewed. Reset to Fit only when a new image geometry arrives.
+        if (resetView) FitImage();
+        else
+        {
+            UpdateScaleLabel();
+            RefreshPointer();
+        }
     }
+
+    internal double Scale => transform.Matrix.M11;
+    internal event Action? ScaleChanged;
 
     private void SavePixelsClick(object sender,RoutedEventArgs e)
     {
@@ -176,10 +202,14 @@ public partial class ImageViewport : DockPanel
 
     private void Apply(double scale, double x, double y)
     {
+        double previousScale = transform.Matrix.M11;
         transform.Matrix = new Matrix(scale,0,0,scale,x,y);
-        ScaleLabel.Text = $"{scale * VisualTreeHelper.GetDpi(this).DpiScaleX:P0}";
+        UpdateScaleLabel();
         RefreshPointer();
+        if (Math.Abs(previousScale - scale) > 1e-12) ScaleChanged?.Invoke();
     }
+
+    private void UpdateScaleLabel() => ScaleLabel.Text = $"{transform.Matrix.M11 * VisualTreeHelper.GetDpi(this).DpiScaleX:P0}";
 
     internal void ZoomAt(Point anchor, double scale)
     {
@@ -204,9 +234,12 @@ public partial class ImageViewport : DockPanel
 
     private void StartPan(object sender, MouseButtonEventArgs e)
     {
-        if (e.ChangedButton != MouseButton.Middle || Mouse.Captured != null || !Viewport.CaptureMouse()) return;
+        Viewport.Focus();
+        bool spacePan = e.ChangedButton == MouseButton.Left && Keyboard.IsKeyDown(Key.Space);
+        if ((e.ChangedButton != MouseButton.Middle && !spacePan) || Mouse.Captured != null || !Viewport.CaptureMouse()) return;
         drag = e.GetPosition(Viewport);
-        Viewport.Cursor = Cursors.ScrollAll;
+        panButton = e.ChangedButton;
+        Viewport.Cursor = Cursors.SizeAll;
         e.Handled = true;
     }
 
@@ -222,20 +255,52 @@ public partial class ImageViewport : DockPanel
             drag = current;
             e.Handled = true;
         }
+        else if (Viewport.IsMouseOver)
+        {
+            if (Keyboard.IsKeyDown(Key.Space)) Viewport.Cursor = Cursors.Hand;
+            else if (Viewport.Cursor == Cursors.Hand) Viewport.Cursor = null;
+        }
         if (ImageSurface is not {} surface) return;
         ShowPixel(e.GetPosition(surface));
     }
 
     private void EndPan(object sender, MouseButtonEventArgs e)
     {
-        if (drag == null || e.ChangedButton != MouseButton.Middle) return;
+        if (drag == null || e.ChangedButton != panButton) return;
+        panButton = null;
         Viewport.ReleaseMouseCapture();
         e.Handled = true;
     }
     private void CaptureLost(object sender, MouseEventArgs e)
     {
         drag = null;
-        Viewport.Cursor = null;
+        panButton = null;
+        Viewport.Cursor = Keyboard.IsKeyDown(Key.Space) ? Cursors.Hand : null;
     }
-    private void PointerLeft(object sender, MouseEventArgs e) => PositionLabel.Text = "";
+    private void PointerLeft(object sender, MouseEventArgs e)
+    {
+        PositionLabel.Text = "";
+        if (drag == null && Viewport.Cursor == Cursors.Hand) Viewport.Cursor = null;
+    }
+
+    private void ViewportKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.None) { FitImage(); e.Handled = true; return; }
+        if (e.Key is Key.D0 or Key.NumPad0 && Keyboard.Modifiers == ModifierKeys.Control) { FitImage(); e.Handled = true; return; }
+        if (e.Key is Key.D1 or Key.NumPad1 && Keyboard.Modifiers == ModifierKeys.Control) { ActualClick(sender,e); e.Handled = true; return; }
+        if (e.Key is Key.OemPlus or Key.Add) { ZoomIn(sender,e); e.Handled = true; return; }
+        if (e.Key is Key.OemMinus or Key.Subtract) { ZoomOut(sender,e); e.Handled = true; return; }
+        if (e.Key == Key.Space)
+        {
+            if (drag == null) Viewport.Cursor = Cursors.Hand;
+            e.Handled = true;
+        }
+    }
+
+    private void ViewportKeyUp(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Space) return;
+        if (drag == null) Viewport.Cursor = null;
+        e.Handled = true;
+    }
 }
