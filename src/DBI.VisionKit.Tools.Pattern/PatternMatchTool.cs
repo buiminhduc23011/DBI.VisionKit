@@ -79,7 +79,8 @@ public class PatternMatchTool : VisionToolBase, IDisposable
                 rotated.MatchPose = match.Pose;
                 rotated.MatchScore = match.Score;
                 using var drawn = source.Clone();
-                Cv2.Polylines(drawn,[corners.Select(p => new Point(p.X+bounds.X,p.Y+bounds.Y)).ToArray()],true,Scalar.Green,2);
+                rotated.MatchCorners = corners.Select(p => new Point(p.X+bounds.X,p.Y+bounds.Y)).ToArray();
+                Cv2.Polylines(drawn,[rotated.MatchCorners],true,Scalar.Green,2);
                 rotated.ProcessedImage = drawn.Clone();
                 return rotated;
             }

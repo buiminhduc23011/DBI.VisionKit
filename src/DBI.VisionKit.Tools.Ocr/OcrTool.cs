@@ -33,31 +33,34 @@ public class OcrTool : VisionToolBase, IDisposable
                 if (_engine == null)
                     return VisionResult.Fail("Failed to initialize Tesseract engine. Check tessdata path.");
 
-                using var blurred = ApplyBlur(gray, parameters.BlurKernelSize);
-                using var binary = ApplyThreshold(blurred, parameters);
-                reading = Read(binary, PageSegMode.Auto);
+                if (!Enum.IsDefined(parameters.TextLayout))
+                    return VisionResult.Fail("Choose an OCR text layout.");
+                reading = Recognize(gray, parameters);
                 if (reading.Text.Length == 0 || reading.Confidence < 0.5f)
                 {
-                    var retry = ReadCaption(gray);
+                    var retry = ReadCaption(gray, parameters.TextLayout);
                     if (retry != null && retry.Confidence > reading.Confidence)
                         reading = retry;
                 }
             }
 
-            if (reading.Text.Length == 0) return VisionResult.Fail("No text found");
+            if (reading.Text.Length == 0) return VisionResult.Fail("No text found. Include the full letters and accents, with space around them.");
             var result = VisionResult.Ok();
             result.Text = reading.Text;
             result.MatchScore = reading.Confidence;
+            result.WordBounds = reading.Boxes.Select(box =>
+                new OpenCvSharp.Rect(bounds.X + box.X, bounds.Y + box.Y, box.Width, box.Height).Intersect(bounds))
+                .Where(box => box.Width > 0 && box.Height > 0).ToArray();
             using var overlay = new Mat();
             if (source.Channels() == 1)
                 Cv2.CvtColor(source, overlay, ColorConversionCodes.GRAY2BGR);
             else
                 source.CopyTo(overlay);
 
-            foreach (var box in reading.Boxes)
+            foreach (var box in result.WordBounds)
             {
-                var topLeft = new Point(bounds.X + box.X - 3, bounds.Y + box.Y - 3);
-                var bottomRight = new Point(bounds.X + box.Right + 2, bounds.Y + box.Bottom + 2);
+                var topLeft = new Point(box.X - 3, box.Y - 3);
+                var bottomRight = new Point(box.Right + 2, box.Bottom + 2);
                 Cv2.Rectangle(overlay, topLeft, bottomRight, new Scalar(85, 195, 0, 255), 3, LineTypes.AntiAlias);
             }
             result.ProcessedImage = overlay.Clone();
@@ -78,35 +81,89 @@ public class OcrTool : VisionToolBase, IDisposable
             return;
         }
 
+        string language = parameters.Language?.Trim() ?? "";
+        if (language.Length == 0) throw new InvalidDataException("Choose an OCR language.");
+        var dataPath = parameters.TessdataPath;
+        var bundled = Path.Combine(AppContext.BaseDirectory, "tessdata");
+        if (dataPath == "./tessdata" && Directory.Exists(bundled)) dataPath = bundled;
+        foreach (string code in language.Split('+'))
+            if (!File.Exists(Path.Combine(dataPath, code + ".traineddata")))
+                throw new InvalidDataException($"Missing {code}.traineddata. Select an installed language or check the language data folder.");
+        var engine = new TesseractEngine(dataPath, language, EngineMode.Default);
         _engine?.Dispose();
-
-        try
-        {
-            var dataPath = parameters.TessdataPath;
-            if (dataPath == "./tessdata" && !Directory.Exists(dataPath))
-                dataPath = Path.Combine(AppContext.BaseDirectory, "tessdata");
-
-            _engine = new TesseractEngine(
-                dataPath,
-                parameters.Language,
-                EngineMode.Default);
-
-            _currentLanguage = parameters.Language;
-            _currentTessdataPath = parameters.TessdataPath;
-        }
-        catch
-        {
-            _engine = null;
-        }
+        _engine = engine;
+        _currentLanguage = parameters.Language!;
+        _currentTessdataPath = parameters.TessdataPath;
     }
 
     private record Reading(string Text, float Confidence, List<OpenCvSharp.Rect> Boxes);
+
+    private static PageSegMode Layout(OcrLayout layout, PageSegMode automatic) => layout switch
+    {
+        OcrLayout.Line => PageSegMode.SingleLine,
+        OcrLayout.Block => PageSegMode.SingleBlock,
+        OcrLayout.Word => PageSegMode.SingleWord,
+        OcrLayout.Sparse => PageSegMode.SparseText,
+        _ => automatic
+    };
+
+    private Reading Recognize(Mat gray, VisionParameters parameters)
+    {
+        if (!parameters.EnhanceText)
+        {
+            using var blurred = ApplyBlur(gray, parameters.BlurKernelSize);
+            using var binary = ApplyThreshold(blurred, parameters);
+            return Read(binary, Layout(parameters.TextLayout, PageSegMode.Auto));
+        }
+
+        // Tiny accents frequently disappear during a 5x5 blur. Preserve antialiasing,
+        // enlarge small print and supply a white margin even for a tight crop.
+        Cv2.MinMaxLoc(gray, out double low, out double high);
+        if (high - low < 10) return new("", 0, []);
+        using var rough = gray.Threshold(0, 255, ThresholdTypes.Binary | ThresholdTypes.Otsu);
+        bool invert = Cv2.CountNonZero(rough) < rough.Total() / 2;
+        if (!invert) Cv2.BitwiseNot(rough, rough);
+        int lineCount = CountTextBands(rough);
+        var mode = Layout(parameters.TextLayout, lineCount == 1 ? PageSegMode.SingleLine :
+            gray.Height < 220 || lineCount is 2 or 3 ? PageSegMode.SingleBlock : PageSegMode.Auto);
+        int factor = gray.Height <= 32 ? 3 : gray.Height <= 180 || gray.Width < 800 ? 2 : 1;
+        while (factor > 1 && ((long)gray.Width * gray.Height * factor * factor > 8_000_000 ||
+               (long)Math.Max(gray.Width,gray.Height) * factor > 30000)) factor--;
+        using var text = gray.Resize(new Size(), factor, factor, InterpolationFlags.Cubic);
+        if (invert) Cv2.BitwiseNot(text, text);
+        const int border = 16;
+        using var padded = new Mat();
+        Cv2.CopyMakeBorder(text, padded, border, border, border, border, BorderTypes.Constant, Scalar.White);
+        var first = Read(padded, mode, factor, border);
+        if (first.Confidence >= .85f && first.Text.Any(char.IsLetterOrDigit)) return first;
+
+        using var mask = padded.Threshold(0, 255, ThresholdTypes.Binary | ThresholdTypes.Otsu);
+        var retry = Read(mask, mode, factor, border);
+        return retry.Confidence > first.Confidence || first.Text.Length == 0 ? retry : first;
+    }
+
+    private static int CountTextBands(Mat ink)
+    {
+        // Ignore rows with just a few specks. A dot on an i or a tone mark
+        // separated by a couple of blank rows belongs to the same line.
+        using var counts = new Mat();
+        Cv2.Reduce(ink, counts, ReduceDimension.Column, ReduceTypes.Sum, MatType.CV_32S);
+        counts.GetArray(out int[] rows);
+        int last = -10, count = 0;
+        for (int i = 0; i < rows.Length; i++)
+        {
+            if (rows[i] < 255 * Math.Max(2, ink.Width / 200)) continue;
+            if (i - last > 3) count++;
+            last = i;
+        }
+        return count;
+    }
 
     private Reading Read(Mat pixels, PageSegMode mode, int scale = 1, int border = 0)
     {
         using var pix = MatToPix(pixels);
         using var page = _engine!.Process(pix, mode);
-        var text = page.GetText().Trim();
+        var text = page.GetText().Trim().Normalize();
         if (text.Length == 0) return new("", 0, []);
         var reading = new Reading(text, page.GetMeanConfidence(), []);
         using var words = page.GetIterator();
@@ -123,7 +180,7 @@ public class OcrTool : VisionToolBase, IDisposable
         return reading;
     }
 
-    private Reading? ReadCaption(Mat gray)
+    private Reading? ReadCaption(Mat gray, OcrLayout layout)
     {
         // Thin strokes can disappear after blur and a fixed threshold.
         Cv2.MinMaxLoc(gray, out double low, out double high);
@@ -146,7 +203,7 @@ public class OcrTool : VisionToolBase, IDisposable
         using var padded = new Mat();
         const int border = 12;
         Cv2.CopyMakeBorder(mask, padded, border, border, border, border, BorderTypes.Constant, Scalar.White);
-        var retry = Read(padded, PageSegMode.SingleBlock, scale, border);
+        var retry = Read(padded, Layout(layout, PageSegMode.SingleBlock), scale, border);
         return retry.Confidence >= 0.5f && retry.Text.Any(char.IsLetterOrDigit) ? retry : null;
     }
 

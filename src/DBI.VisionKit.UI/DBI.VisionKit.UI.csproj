@@ -31,11 +31,13 @@
     <None Update="Assets\FluentIcons.LICENSE.txt" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\samples\Flange\**\*"
              LinkBase="Samples\Flange" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
+    <Content Include="..\..\samples\Labels\images\*.png"
+             LinkBase="Samples\Labels\images" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
     <Content Include="..\..\samples\Caliper\part.vision.json"
              LinkBase="Samples\Caliper" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
     <Content Include="..\..\samples\Caliper\images\*.png"
              LinkBase="Samples\Caliper\images" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
-    <None Include="tessdata\**" CopyToOutputDirectory="PreserveNewest" LinkBase="tessdata" />
+    <None Include="tessdata\**" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" LinkBase="tessdata" />
   </ItemGroup>
 
 </Project>

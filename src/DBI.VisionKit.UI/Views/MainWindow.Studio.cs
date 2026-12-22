@@ -13,7 +13,7 @@ namespace DBI.VisionKit.UI.Views;
 
 public partial class MainWindow
 {
-    private static readonly string[] FlangeFrames = ["nominal", "shifted", "oversize"];
+    private string? exampleTask;
     private int previewRequest;
     private int previewIndex;
     private Point palettePress;
@@ -31,30 +31,87 @@ public partial class MainWindow
         var set = HomeSource.SelectedItem as ImageSet;
         SourceSets.SelectedItem = set?.Camera == null ? set : null;
         previewIndex = 0;
-        if (set == null) HidePreview(sender,e);
-        else ShowPreview();
+        ShowHomeStep(set != null);
     }
 
-    private void PreviewDemo(object sender, RoutedEventArgs e)
+    private void HomeSizeChanged(object sender, SizeChangedEventArgs e)
     {
-        HomeSource.SelectedItem = null;
-        previewIndex = 0;
-        ShowPreview();
+        bool compact = e.NewSize.Width < 1000;
+        HomeActions.Margin = compact ? new Thickness(14,12,10,8) : new Thickness(26,20,20,14);
+        InspectionHeading.FontSize = compact ? 20 : 24;
+        GuideButton.Content = compact ? "Hướng dẫn" : "Hướng dẫn   F1";
+        InspectionTasks.Tag = HomeActions.ActualWidth >= 410 ? 2 : 1;
     }
 
-    private void ShowPreview()
+    private void ChooseSourceStep(object sender, RoutedEventArgs e) => ShowHomeStep(false);
+    private void ChooseTaskStep(object sender, RoutedEventArgs e) => ShowHomeStep(true);
+    private void ShowExample(object sender, RoutedEventArgs e) => HomeSource.SelectedItem = null;
+
+    private void ShowHomeStep(bool tasks,bool examples = false)
     {
-        HomeOptions.Visibility = Visibility.Collapsed;
-        if (PreviewPanel.IsVisible) RefreshHomePreview();
-        else PreviewPanel.Visibility = Visibility.Visible;
+        exampleTask = examples ? "dbi.blob" : null;
+        TeachImages.Visibility = examples ? Visibility.Collapsed : Visibility.Visible;
+        if (examples) PreviewStrip.ClearOutcomes();
+        HomeOptions.Visibility = tasks ? Visibility.Collapsed : Visibility.Visible;
+        TaskOptions.Visibility = tasks ? Visibility.Visible : Visibility.Collapsed;
+        ImageStep.Tag = tasks ? null : "Current";
+        TaskStep.Tag = tasks ? "Current" : null;
+        ContinueWithSource.IsEnabled = HomeSource.SelectedItem != null;
+        TaskHeading.Text = examples ? "Try an example" : "What do you want to check?";
+        TaskInstruction.Text = examples
+            ? "Choose a task to run a prepared inspection. Then adjust the box or try another image."
+            : HomeSource.SelectedItem != null
+                ? "Choose a task. You can draw a box on the image in the next step."
+                : "Choose a task now and open images in the editor, or select Explore examples.";
+        StartScroll.ScrollToTop();
+        OtherTools.IsExpanded = false;
+        RefreshHomePreview();
     }
 
-    private void HidePreview(object sender, RoutedEventArgs e)
+    private void UseSampleImages(object sender, RoutedEventArgs e) => ShowHomeStep(true,true);
+
+    private void PreviewTask(object sender,RoutedEventArgs e)
     {
-        PreviewPanel.Visibility = Visibility.Collapsed;
-        HomeOptions.Visibility = Visibility.Visible;
+        if (exampleTask == null || sender is not Button { DataContext: ToolBlockEditor.InspectionTask task }) return;
+        if (InspectionExamples.UsesLabels(exampleTask) == InspectionExamples.UsesLabels(task.TypeId)) return;
+        exampleTask = task.TypeId;
+        RefreshHomePreview();
     }
 
+    private void OpenHomeImages(object sender, RoutedEventArgs e)
+    {
+        if (ImageSet.Choose(this) is not {} images) return;
+        ShowHome(sender,e);
+        imageSets.Add(images);
+        HomeSource.SelectedItem = images;
+    }
+
+    private void PreviewImageDrop(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+        DropTarget.Visibility = Visibility.Visible;
+        e.Effects = DragDropEffects.Copy;
+        e.Handled = true;
+    }
+
+    private void LeaveImageDrop(object sender, DragEventArgs e)
+    {
+        if (!new Rect(HomePage.RenderSize).Contains(e.GetPosition(HomePage))) DropTarget.Visibility = Visibility.Collapsed;
+    }
+
+    private void DropImages(object sender, DragEventArgs e)
+    {
+        DropTarget.Visibility = Visibility.Collapsed;
+        if (e.Data.GetData(DataFormats.FileDrop) is not string[] paths) return;
+        e.Handled = true;
+        try
+        {
+            var set = ImageSet.FromDrop(paths);
+            imageSets.Add(set);
+            HomeSource.SelectedItem = set;
+        }
+        catch (Exception ex) { MessageBox.Show(this,ex.Message,"Open images"); }
+    }
     private void ShowSandbox(object sender, RoutedEventArgs e)
     {
         ShowSidebar.IsChecked = true;
@@ -79,72 +136,84 @@ public partial class MainWindow
         editor.OpenTeaching();
     }
 
-    private void StartInspection(object sender, RoutedEventArgs e)
+    private async void StartInspection(object sender, RoutedEventArgs e)
     {
         if (sender is not Button { DataContext: ToolBlockEditor.InspectionTask task }) return;
+        if (exampleTask != null)
+        {
+            await OpenExample(task,previewIndex);
+            return;
+        }
+        var source = HomeSource.SelectedItem as ImageSet;
+        var index = previewIndex;
         var editor = new ToolBlockEditor(imageSets);
         editor.ConfigureInspection(task);
-        editor.SourceSet.SelectedItem = HomeSource.SelectedItem;
-        if (previewIndex > 0 && editor.SourceSet.SelectedItem is ImageSet { Camera: null })
-            editor.FramePicker.SelectedIndex = previewIndex;
+        editor.SourceSet.SelectedItem = source;
+        if (index > 0 && source is { Camera: null }) editor.FramePicker.SelectedIndex = index;
         AddEditorTab(editor);
+        // New guided checks give feedback after a drag. Editing camera parameters
+        // reruns on the captured frame without requesting another acquisition.
+        editor.ElectricMode.IsChecked = true;
         Activate();
-    }
-
-    private void PreviewFrame(object sender, RoutedEventArgs e)
-    {
-        previewIndex += sender == PreviewPrevious ? -1 : 1;
-        RefreshHomePreview();
     }
 
     private void PreviewVisibilityChanged(object sender, DependencyPropertyChangedEventArgs e) => RefreshHomePreview();
 
     private async void RefreshHomePreview()
     {
-        var request = ++previewRequest;
-        HomePreview.Source = null;
+        int request = ++previewRequest;
         if (!HomePreview.IsVisible) return;
         var set = HomeSource.SelectedItem as ImageSet;
-        HomeSample.Visibility = set == null ? Visibility.Visible : Visibility.Collapsed;
-        PreviewVerdict.Visibility = Visibility.Collapsed;
+        bool examples = exampleTask != null;
+        bool demo = set == null && !examples;
+        bool tasks = TaskOptions.Visibility == Visibility.Visible;
+        HomePreview.Source = null;
+        HomeSample.Visibility = UsePreviewImages.Visibility = EditPreview.Visibility = demo ? Visibility.Visible : Visibility.Collapsed;
+        ChangeSource.Visibility = tasks && !demo ? Visibility.Visible : Visibility.Collapsed;
+        PreviewExample.Visibility = !tasks && !demo ? Visibility.Visible : Visibility.Collapsed;
+        DemoResult.Visibility = Visibility.Collapsed;
         if (set?.Camera != null)
         {
-            PreviewPrevious.IsEnabled = PreviewNext.IsEnabled = false;
+            PreviewStrip.ShowFrame(null,0);
             PreviewKind.Text = "CAMERA";
             HomeSourceName.Text = set.Name;
             HomePreview.Source = set.CameraPreview;
-            PreviewMessage.Text = set.CameraPreview == null ? "No camera snapshot" : "";
-            PreviewCaption.Text = "Configured camera. Run the inspection to acquire a new image.";
+            PreviewMessage.Text = set.CameraPreview == null ? "No snapshot yet. Capture a frame in camera setup." : "";
+            PreviewCaption.Text = "Running an inspection will capture a new frame.";
             return;
         }
-        int count = set?.Files.Count ?? FlangeFrames.Length;
-        previewIndex = Math.Clamp(previewIndex, 0, count - 1);
-        PreviewPrevious.IsEnabled = previewIndex > 0;
-        PreviewNext.IsEnabled = previewIndex + 1 < count;
-        var folder = Path.Combine(AppContext.BaseDirectory, "Samples", "Flange");
-        var path = set?.Files[previewIndex] ?? Path.Combine(folder, "images", FlangeFrames[previewIndex] + ".png");
-        PreviewKind.Text = set == null ? "DEMO   /   FLANGE BORE" : "IMAGE PREVIEW";
-        var source = set == null ? "Synthetic   /   " : "";
-        HomeSourceName.Text = $"{source}{previewIndex + 1} / {count}    {Path.GetFileName(path)}";
-        PreviewCaption.Text = set == null ? "Measuring sample bore..." : "Choose a task to inspect this image.";
-        PreviewVerdict.Visibility = Visibility.Collapsed;
-        PreviewMessage.Text = "Loading preview...";
+        var files = set?.Files ?? InspectionExamples.Files(exampleTask);
+        previewIndex = Math.Clamp(previewIndex,0,files.Count - 1);
+        var path = files[previewIndex];
+        bool labels = InspectionExamples.UsesLabels(exampleTask);
+        PreviewStrip.ShowFrame(files,previewIndex,set != null ? null : labels
+            ? ["Label 01","Label 02","Label 03"] : ["Nominal","Shifted","Oversize"]);
+        PreviewKind.Text = set == null ? "EXAMPLE" : "SOURCE";
+        HomeSourceName.Text = (set != null ? Path.GetFileName(path) : labels ? "Product label" : demo ? "Count holes" : "Flange") +
+            $"     {previewIndex + 1} / {files.Count}";
+        PreviewCaption.Text = demo ? "Counting holes…" : examples
+            ? labels ? "The third label has a different number, QR code and color." : "Try Count objects to find all eight bolt holes."
+            : tasks ? "Choose a task to inspect this image." : "Choose a task or open a different source.";
+        PreviewMessage.Text = "Loading preview…";
         try
         {
-            if (set == null)
+            if (demo)
             {
-                var sample = await Task.Run(() => MeasureSample(folder, path));
+                var folder = Path.Combine(AppContext.BaseDirectory, "Samples", "Flange");
+                var sample = await Task.Run(() => CountSampleHoles(folder,path));
                 if (request != previewRequest) return;
                 HomePreview.Source = sample.Image;
-                PreviewCaption.Text = sample.Caption;
+                PreviewMeasurement.Text = sample.Caption;
                 PreviewVerdict.Text = sample.Result.ToString();
+                PreviewStrip.SetOutcome(previewIndex,PreviewVerdict.Text);
                 PreviewVerdict.Background = (Brush)FindResource(sample.Result == Verdict.OK ? "StudioRun" :
                     sample.Result == Verdict.NG ? "StudioStop" : "StudioDark");
-                PreviewVerdict.Visibility = Visibility.Visible;
+                DemoResult.Visibility = Visibility.Visible;
+                PreviewCaption.Text = "Click the image to edit the blue inspection area. Green boxes mark the holes found.";
             }
             else
             {
-                var image = await Task.Run(() => LoadPreview(path));
+                var image = await Task.Run(() => ImageFilmstrip.LoadPreview(path,1280));
                 if (request != previewRequest) return;
                 HomePreview.Source = image;
             }
@@ -157,49 +226,33 @@ public partial class MainWindow
             PreviewCaption.Text = ex.Message;
         }
     }
-
-    private static BitmapSource LoadPreview(string path)
-    {
-        using var stream = File.OpenRead(path);
-        var bitmap = new BitmapImage();
-        bitmap.BeginInit();
-        bitmap.CacheOption = BitmapCacheOption.OnLoad;
-        bitmap.DecodePixelWidth = 1280;
-        bitmap.StreamSource = stream;
-        bitmap.EndInit();
-        bitmap.Freeze();
-        return bitmap;
-    }
-
     // Only the bundled sample runs on Home. Imported images remain raw previews.
-    private static async Task<(BitmapSource Image, string Caption, Verdict Result)> MeasureSample(string folder, string path)
+    internal static async Task<(BitmapSource Image, string Caption, Verdict Result)> CountSampleHoles(string folder, string path)
     {
-        var recipe = await new RecipeStore().LoadAsync(Path.Combine(folder, "part.vision.json"));
+        var recipe = await new RecipeStore().LoadAsync(Path.Combine(folder, "holes.vision.json"));
         using var pixels = OpenCvSharp.Cv2.ImRead(path, OpenCvSharp.ImreadModes.Grayscale);
         using var frame = DBI.VisionKit.Core.Frame.CopyOf(pixels, path);
-        using var run = await new CaliperInspection().RunAsync(recipe, frame);
-        if (run.Status != GraphRunStatus.Completed) throw new InvalidDataException("Sample measurement failed.");
+        var runtime = new VisionRuntime(ToolBlockCatalog.CreateRegistry());
+        using var run = await runtime.RunAsync(recipe, frame);
+        if (run.Status != GraphRunStatus.Completed) throw new InvalidDataException("Sample inspection failed.");
 
-        var measure = run.Nodes["measure"].Outputs;
-        var distance = (Distance)measure["distance"]!;
-        var verdict = (Verdict)run.Nodes["judge"].Outputs["verdict"]!;
-        var limits = CaliperInspection.Settings<Limits>(recipe.Nodes.Single(node => node.Id == "judge"));
-        var scan = CaliperInspection.Settings<ScanSettings>(recipe.Nodes.Single(node => node.Id == "measure"));
-        var pose = (Pose2D)run.Nodes["locate"].Outputs["pose"]!;
+        var holes = run.Nodes["holes"].Outputs;
+        var verdict = (Verdict)run.Nodes["accept"].Outputs["verdict"]!;
+        var rule = CaliperInspection.Settings<Limits>(recipe.Nodes.Single(node => node.Id == "accept"));
+        var settings = CaliperInspection.Settings<VisionParameters>(recipe.Nodes.Single(node => node.Id == "holes"));
         using var overlay = pixels.CvtColor(OpenCvSharp.ColorConversionCodes.GRAY2BGR);
-        using var template = OpenCvSharp.Cv2.ImDecode(recipe.Assets[CaliperInspection.TemplateAsset], OpenCvSharp.ImreadModes.Grayscale);
-        var match = new OpenCvSharp.Rect((int)pose.X, (int)pose.Y, template.Width, template.Height);
-        var roi = CaliperInspection.FrameRoi(scan.Roi, pose);
-        var cyan = new OpenCvSharp.Scalar(255, 216, 40);
-        overlay.Rectangle(match, cyan, 2);
-        overlay.PutText("LOCATE", new(match.X, match.Y - 7), OpenCvSharp.HersheyFonts.HersheySimplex, 0.5, cyan, 1, OpenCvSharp.LineTypes.AntiAlias);
-        overlay.Rectangle(roi, cyan);
-        overlay.Line((OpenCvSharp.Point)measure["edge0"]!, (OpenCvSharp.Point)measure["edge1"]!, new(10, 220, 255), 2);
+        overlay.Rectangle(settings.GetRoiRect(), new(255,191,0), 3);
+        foreach (var contour in (OpenCvSharp.Point[][])holes["contours"]!)
+        {
+            if (contour.Length == 0) continue;
+            var box = OpenCvSharp.Cv2.BoundingRect(contour);
+            overlay.Rectangle(box, new(38,25,9), 4);
+            overlay.Rectangle(box, new(147,255,72), 2);
+        }
         var image = overlay.ToBitmapSource();
         image.Freeze();
-        return (image, $"Bore width   {distance.Value:G5} px      |      Limits   {limits.Minimum} - {limits.Maximum} px", verdict);
+        return (image, $"{holes["count"]} holes found      |      Required   {rule.Minimum}", verdict);
     }
-
     private GridLength sidebarWidth = new(196);
 
     private bool narrowWorkspace;
@@ -242,7 +295,11 @@ public partial class MainWindow
     private void UpdateSidebar()
     {
         if (HomeTab == null || BlockList == null || ShowSidebar == null) return;
-        InspectionHeading.Text = BlockList.HasItems ? "Add inspection to workspace" : "New inspection";
+        InspectionHeading.Text = BlockList.HasItems ? "Add an inspection" : "Start an inspection";
+        WorkspaceTabs.Tag = HomeTab.IsSelected && !BlockList.HasItems && !AcquisitionDevices.HasItems &&
+            ToolTab.Visibility == Visibility.Collapsed ? "SingleView" : null;
+        RunWorkspaceButton.Visibility = ActiveEditor?.FocusedInspection == true && BlockList.Items.Count == 1 && !InOperatorMode
+            ? Visibility.Collapsed : Visibility.Visible;
         var available = !HomeTab.IsSelected || BlockList.HasItems || AcquisitionDevices.HasItems;
         ShowSidebar.IsEnabled = available;
         ProjectButton.Visibility = available && (narrowWorkspace || !ShowSidebar.IsChecked) ? Visibility.Visible : Visibility.Collapsed;
@@ -342,6 +399,26 @@ public partial class MainWindow
     protected override async void OnPreviewKeyDown(KeyEventArgs e)
     {
         base.OnPreviewKeyDown(e);
+        if (!e.Handled && e.Key == Key.Escape && _viewModel?.IsDrawingRoi == true)
+        {
+            CancelSandboxBox(this,e);
+            e.Handled = true;
+            return;
+        }
+        if (!e.Handled && e.Key == Key.F1 && !e.IsRepeat && WorkspaceBody.IsEnabled && !InOperatorMode)
+        {
+            e.Handled = true;
+            OpenGuide(this,e);
+            return;
+        }
+        if (!e.Handled && !e.IsRepeat && Keyboard.Modifiers == ModifierKeys.Control &&
+            WorkspaceBody.IsEnabled && !InOperatorMode && e.Key is Key.O or Key.I)
+        {
+            e.Handled = true;
+            if (e.Key == Key.O) OpenWorkspace(this,e);
+            else OpenHomeImages(this,e);
+            return;
+        }
         if (e.Handled || e.Key != Key.F5) return;
         e.Handled = true;
         if (e.IsRepeat) return;
@@ -366,24 +443,44 @@ public partial class MainWindow
         }
         if (enter)
         {
+            editor.SetOperatorView(true);
             var record = editor.ImageRecords.SelectedItem as ToolBlockEditor.ImageRecord;
             string view = record?.Label == "Selected tool" ? (editor.Steps.SelectedItem as RecipeNode)?.Id ?? "" : record?.Label ?? "";
-            OperatorBlock.Text = $"{((TabItem)WorkspaceTabs.SelectedItem).Header}   /   {view}";
+            OperatorBlock.Text = editor.FocusedInspection ? editor.InspectionTitle.Text :
+                $"{((TabItem)WorkspaceTabs.SelectedItem).Header}   /   {view}";
             OperatorFrame.SetBinding(TextBlock.TextProperty, new Binding("Text") { Source = editor.FrameLabel });
             OperatorRecords.SetBinding(ItemsControl.ItemsSourceProperty, new Binding("ItemsSource") { Source = editor.Records });
+            OperatorSummary.Visibility = editor.FocusedInspection ? Visibility.Visible : Visibility.Collapsed;
+            OperatorDetails.IsExpanded = !editor.FocusedInspection;
+            OperatorOutcome.SetBinding(Border.BackgroundProperty,new Binding("Background") { Source = editor.InspectionReport });
+            OperatorArea.SetBinding(TextBlock.TextProperty,new Binding("Text") { Source = editor.AreaLabel });
+            OperatorAreaSwatch.SetBinding(System.Windows.Shapes.Shape.StrokeProperty,new Binding("Stroke") { Source = editor.AreaSwatch });
+            OperatorAreaSwatch.SetBinding(VisibilityProperty,new Binding("Visibility") { Source = editor.AreaSwatch });
+            OperatorMark.SetBinding(VisibilityProperty,new Binding("Visibility") { Source = editor.ResultSwatch });
+            OperatorMarkName.SetBinding(TextBlock.TextProperty,new Binding("Text") { Source = editor.ResultLabel });
+            OperatorMarkSwatch.SetBinding(System.Windows.Shapes.Shape.StrokeProperty,new Binding("Stroke") { Source = editor.ResultSwatch });
+            OperatorMarkSwatch.SetBinding(HeightProperty,new Binding("Height") { Source = editor.ResultSwatch });
+            OperatorResult.SetBinding(TextBlock.TextProperty,new Binding("Text") { Source = editor.InspectionValue });
+            OperatorState.SetBinding(TextBlock.TextProperty,new Binding("Text") { Source = editor.InspectionState });
+            OperatorState.SetBinding(TextBlock.ForegroundProperty,new Binding("Foreground") { Source = editor.InspectionState });
+            OperatorRule.SetBinding(TextBlock.TextProperty,new Binding("Text") { Source = editor.RuleDescription });
+            OperatorRule.SetBinding(VisibilityProperty,new Binding("Visibility") { Source = editor.RulePanel });
             OperatorImage.Fill = new VisualBrush(editor.Surface) { Stretch = Stretch.Uniform };
         }
         else
         {
             OperatorImage.Fill = null;
-            BindingOperations.ClearAllBindings(OperatorFrame);
-            BindingOperations.ClearAllBindings(OperatorRecords);
+            editor.SetOperatorView(false);
+            foreach (var target in new FrameworkElement[] { OperatorState,OperatorResult,OperatorRule,OperatorFrame,
+                OperatorRecords,OperatorOutcome,OperatorArea,OperatorAreaSwatch,OperatorMark,OperatorMarkName,OperatorMarkSwatch })
+                BindingOperations.ClearAllBindings(target);
         }
         WorkspaceBody.Visibility = enter ? Visibility.Hidden : Visibility.Visible;
         OperatorPanel.Visibility = OperatorBar.Visibility = enter ? Visibility.Visible : Visibility.Collapsed;
         StudioMenu.Visibility = FileBar.Visibility = enter ? Visibility.Collapsed : Visibility.Visible;
         OperatorButton.Tag = enter ? FluentIcons.Toolbox : FluentIcons.Desktop;
         OperatorButton.Content = enter ? "Engineering" : "Operator";
+        UpdateSidebar();
         CommandManager.InvalidateRequerySuggested();
     }
 
@@ -404,7 +501,8 @@ public partial class MainWindow
             _ => "WAITING"
         };
         CycleVerdict.Text = label;
-        LastCycle.Text = entry == null ? "Awaiting workspace run" : $"Last cycle   {label}    {entry.Milliseconds} ms";
+        LastCycle.Visibility = entry == null ? Visibility.Collapsed : Visibility.Visible;
+        LastCycle.Text = entry == null ? "" : $"Last cycle   {label}    {entry.Milliseconds} ms";
         LastCycle.Background = CycleVerdict.Background = (Brush)FindResource(label switch
         {
             "OK" => "StudioRun",

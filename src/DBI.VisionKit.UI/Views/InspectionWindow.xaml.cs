@@ -39,6 +39,18 @@ public partial class InspectionWindow : System.Windows.Window
         InitializeComponent();
         ((System.Windows.Controls.Panel)Surface.Parent).Children.Remove(Surface);
         ImageViewer.ImageSurface = Surface;
+        ImageViewer.ScaleChanged += () => ScaleGraphics(ImageViewer.Scale);
+        ImageViewer.GraphicsCaptureStarting += () => ScaleGraphics(1);
+        ImageViewer.GraphicsCaptureCompleted += () => ScaleGraphics(ImageViewer.Scale);
+        ScaleGraphics(ImageViewer.Scale);
+        PickTemplate.Checked += (_,_) => GuideDrawing();
+        PickScan.Checked += (_,_) => GuideDrawing();
+        PreviewKeyDown += (_,e) =>
+        {
+            if (e.Key != Key.Escape || start == null) return;
+            CancelDrag(this,e);
+            e.Handled = true;
+        };
         Direction.ItemsSource = Enum.GetValues<SearchDirection>();
         Direction.SelectedIndex = 0;
         FirstPolarity.ItemsSource = SecondPolarity.ItemsSource = Enum.GetValues<EdgePolarity>();
@@ -47,6 +59,33 @@ public partial class InspectionWindow : System.Windows.Window
         PairSelection.SelectedIndex = 0;
         PairSelection.SelectionChanged += (_,_) => ExpectedWidth.IsEnabled = PairSelection.SelectedItem is EdgePairSelection.WidestOrExpected;
         Closed += (_, _) => { lifetime.Cancel(); image?.Dispose(); lifetime.Dispose(); };
+        GuideDrawing();
+    }
+
+    private void ScaleGraphics(double scale)
+    {
+        Selection.StrokeThickness = Marker.StrokeThickness = Measurement.StrokeThickness =
+            EdgePair.StrokeThickness = 2 / Math.Max(1e-4,scale);
+    }
+
+    private void GuideDrawing()
+    {
+        PickTemplate.IsEnabled = teaching;
+        PickScan.IsEnabled = teaching && template != null;
+        RunButton.IsEnabled = image != null && template != null && !string.IsNullOrWhiteSpace(Box.Text) && start == null;
+        Surface.Cursor = teaching ? Cursors.Cross : Cursors.Arrow;
+        DrawGuide.Text = (image, template, teaching) switch
+        {
+            _ when start != null => "Release to apply the box. Press Esc to cancel.",
+            (null, null, _) => "Start with a reference image or open a saved recipe.",
+            (null, _, _) => "Recipe loaded. Open test images, then select Run once.",
+            _ when EdgePair.Visibility == Visibility.Visible => "Green marks the match. The yellow line spans the measured edges inside the blue box.",
+            (_, null, false) => "Open a recipe or a reference image before inspecting test images.",
+            (_, _, false) => "Test image. Select Run once to find the part and measure it. Open a reference image to edit boxes.",
+            _ when PickTemplate.IsChecked == true => "1   Drag a box around a distinctive feature to locate the part.",
+            _ when Measurement.Visibility != Visibility.Visible => "2   Drag a narrow box across both edges to measure the gap.",
+            _ => "3   Check the blue scan box and select Run once. Drag again to replace the box."
+        };
     }
 
     private CaliperScoringSettings? scoring;
@@ -108,6 +147,7 @@ public partial class InspectionWindow : System.Windows.Window
             Surface.Width = Pixels.Width = image.Width;
             Surface.Height = Pixels.Height = image.Height;
             teaching = referenceImage;
+            if (teaching) PickTemplate.IsChecked = true;
             Draw();
             Report.Text = System.IO.Path.GetFileName(path);
         }
@@ -124,8 +164,20 @@ public partial class InspectionWindow : System.Windows.Window
     private void BeginDrag(object sender, MouseButtonEventArgs e)
     {
         if (!teaching || image is null) return;
+        Surface.Focus();
+        if (!Surface.CaptureMouse()) return;
         start = e.GetPosition(Surface);
-        Surface.CaptureMouse();
+        GuideDrawing();
+        e.Handled = true;
+    }
+
+    private void CancelDrag(object sender,RoutedEventArgs e)
+    {
+        if (start == null) return;
+        start = null;
+        Selection.Visibility = Visibility.Collapsed;
+        if (Surface.IsMouseCaptured) Surface.ReleaseMouseCapture();
+        GuideDrawing();
     }
 
     private Rect DragBox(Point end)
@@ -147,9 +199,7 @@ public partial class InspectionWindow : System.Windows.Window
     {
         if (!start.HasValue) return;
         var box = DragBox(e.GetPosition(Surface));
-        start = null;
-        Surface.ReleaseMouseCapture();
-        Selection.Visibility = Visibility.Collapsed;
+        CancelDrag(sender,e);
         if (box.Width == 0 || box.Height == 0) return;
         try { Teach(box, PickTemplate.IsChecked == true); }
         catch (Exception ex) { Report.Text = ex.Message; }
@@ -165,6 +215,8 @@ public partial class InspectionWindow : System.Windows.Window
             template = crop.ImEncode(".png");
             reference = box;
             Preview.Source = crop.ToBitmapSource();
+            PickScan.IsEnabled = true;
+            PickScan.IsChecked = true;
         }
         else
         {
@@ -182,6 +234,7 @@ public partial class InspectionWindow : System.Windows.Window
     private void InvalidateRun()
     {
         RunRecords.ItemsSource = null;
+        MeasurementResult.Visibility = Visibility.Collapsed;
         pose = null;
         Report.Text = "";
         Draw();
@@ -209,6 +262,7 @@ public partial class InspectionWindow : System.Windows.Window
     private void Draw()
     {
         Marker.Visibility = Measurement.Visibility = EdgePair.Visibility = Visibility.Collapsed;
+        GuideDrawing();
         var origin = pose ?? (teaching ? new Pose2D(reference.X,reference.Y,0) : null);
         if (template is null || origin is not {} p) return;
         PoseOverlay.Place(Marker,new(p.X,p.Y),reference.Width,reference.Height,p.AngleDegrees,p.Scale);
@@ -218,6 +272,7 @@ public partial class InspectionWindow : System.Windows.Window
             PoseOverlay.Place(Measurement,p.ToFrame(new(roi.X,roi.Y)),(int)roi.Width,(int)roi.Height,p.AngleDegrees,p.Scale);
         }
         catch (Exception ex) when (ex is InvalidDataException or OverflowException) { }
+        GuideDrawing();
     }
 
     private static double Number(TextBox field,string name) =>
@@ -318,7 +373,6 @@ public partial class InspectionWindow : System.Windows.Window
     private async Task Busy(Func<Task> action)
     {
         Editor.IsEnabled = false;
-        InvalidateRun();
         try { await action(); }
         catch (Exception ex) { Report.Text = ex.Message; }
         finally { Editor.IsEnabled = true; }
@@ -363,9 +417,13 @@ public partial class InspectionWindow : System.Windows.Window
         EdgePair.X2 = last.X + 0.5;
         EdgePair.Y2 = last.Y + 0.5;
         EdgePair.Visibility = Visibility.Visible;
+        GuideDrawing();
         var distance = (Distance)outputs[LimitSpace.SelectedIndex == 1 ? "partDistance" : "distance"]!;
         var unit = distance.Space == CoordinateSpace.Part ? "taught px" : "px";
         var verdict = (Verdict)result.Nodes["judge"].Outputs["verdict"]!;
+        MeasurementResult.Text = $"{verdict}    {distance.Value:G5} {unit}";
+        MeasurementResult.Background = verdict == Verdict.OK ? System.Windows.Media.Brushes.SeaGreen : System.Windows.Media.Brushes.Firebrick;
+        MeasurementResult.Visibility = Visibility.Visible;
         Report.Text = $"{position}{result.Status} | {distance.Value} {unit} | {verdict} | " +
             $"{(verdict == Verdict.OK ? "inside" : "outside")} [{Minimum.Text}, {Maximum.Text}] {unit}";
     }

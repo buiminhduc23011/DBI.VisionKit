@@ -103,6 +103,12 @@ public partial class VisionParameters : ObservableObject
     [ObservableProperty]
     private string _language = "eng";
 
+    /// <summary>Choose page segmentation for the selected piece of text.</summary>
+    [ObservableProperty] private OcrLayout _textLayout;
+
+    /// <summary>Keep small strokes and accents before falling back to thresholding.</summary>
+    [ObservableProperty] private bool _enhanceText;
+
     /// <summary>
     /// Path to tessdata folder
     /// </summary>
@@ -348,6 +354,8 @@ public partial class VisionParameters : ObservableObject
             MinArea = MinArea,
             MaxArea = MaxArea,
             Language = Language,
+            TextLayout = TextLayout,
+            EnhanceText = EnhanceText,
             TessdataPath = TessdataPath,
             TemplatePath = TemplatePath,
             MatchThreshold = MatchThreshold,
@@ -405,6 +413,8 @@ public partial class VisionParameters : ObservableObject
         MinArea = 100;
         MaxArea = 100000;
         Language = "eng";
+        TextLayout = OcrLayout.Auto;
+        EnhanceText = false;
         TessdataPath = "./tessdata";
         TemplatePath = null;
         MatchThreshold = 0.8;

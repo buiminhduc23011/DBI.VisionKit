@@ -18,6 +18,7 @@ using Frame = DBI.VisionKit.Core.Frame;
 
 namespace DBI.VisionKit.Studio.Tests;
 
+[Collection("WPF desktop")]
 public class InteractionUpgradeTests
 {
     private static string ImagePath(string name) => Path.Combine(AppContext.BaseDirectory,"images",name+".png");

@@ -21,7 +21,9 @@ using Rect = OpenCvSharp.Rect;
 
 namespace DBI.VisionKit.Studio.Tests;
 
-public class StudioAcceptance
+// WPF shares the XAML package cache across STA threads in this process.
+[Collection("WPF desktop")]
+public partial class StudioAcceptance
 {
     private static string ImagePath(string name) => Path.Combine(AppContext.BaseDirectory,"images",name+".png");
 
@@ -4619,6 +4621,8 @@ public class StudioAcceptance
             var result = pattern.Execute(rotated,new VisionParameters { AngleLimit=90, AngleStep=30 });
             using var overlay = result.ProcessedImage;
             Assert.Equal(new Pose2D(reference.Height-1-14,12,90),result.MatchPose);
+            Assert.Equal(4,result.MatchCorners.Length);
+            Assert.Equal(result.MatchLocation,Cv2.BoundingRect(result.MatchCorners));
             editor.MaxScalePercent.Text = "150";
             editor.ScaleStepPercent.Text = "25";
             editor.LimitSpace.SelectedIndex = 1;
@@ -4730,6 +4734,8 @@ public class StudioAcceptance
             await vm.ExecuteToolCommand.ExecuteAsync(null);
             Assert.True(vm.LastResult!.Success,vm.LastResult.ErrorMessage);
             Assert.Contains("123",vm.LastResult.Text);
+            Assert.NotEmpty(vm.OverlayShapes);
+            Assert.Equal(vm.LastResult.WordBounds.Length,vm.OverlayShapes.Count);
             AssertGreenOverlay(vm);
             var qr = new MultiFormatWriter().encode("VISION-123",BarcodeFormat.QR_CODE,240,240);
             using var pixels = new Mat(qr.Height,qr.Width,MatType.CV_8UC1);

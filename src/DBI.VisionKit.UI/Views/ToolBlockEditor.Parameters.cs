@@ -32,16 +32,33 @@ public partial class ToolBlockEditor
 
     private void BuildFields(RecipeNode? node)
     {
+        colorSample = null;
+        needsColorSample = false;
+        ColorReadout.Visibility = Visibility.Collapsed;
         ClearCalibrationPreview();
+        objectSample = null;
+        SamplePanel.Visibility = StrictSample.Visibility = Visibility.Collapsed;
+        SamplePreview.Source = null;
+        SettingsHeading.Text = "PARAMETERS";
         Fields.Children.Clear();
         Fields.RowDefinitions.Clear();
+        ExtraFields.Children.Clear();
+        ExtraFields.RowDefinitions.Clear();
+        MoreParameters.Visibility = Visibility.Collapsed;
         Outline.Visibility = Visibility.Collapsed;
         DrawPolygon.Visibility = node?.TypeId == "dbi.histogram" ? Visibility.Visible : Visibility.Collapsed;
         DrawSearchRegion.Visibility = node?.TypeId == "dbi.locate" ? Visibility.Visible : Visibility.Collapsed;
         PickPosePoint.Visibility = node?.TypeId == "dbi.pose.point" ? Visibility.Visible : Visibility.Collapsed;
         DrawRegion.ToolTip = (node?.TypeId == "dbi.image.colorrange" ? "Sample color from image..." : node?.TypeId == "dbi.histogram" ? "Draw rectangle on image..." : "Draw region on image...") +
             " You can also drag the existing ROI on the image.";
-        DrawRegion.Content = node?.TypeId == "dbi.image.colorrange" ? "Sample color" : node?.TypeId == "dbi.histogram" ? "Rectangle" : "Draw ROI";
+        DrawRegion.Content = node?.TypeId switch
+        {
+            "dbi.image.colorrange" => "Sample color",
+            "dbi.locate" => "Teach pattern",
+            "dbi.blob" when FocusedInspection => "Draw area",
+            "dbi.caliper.center" or "dbi.caliper.edge" => "Draw scan box",
+            _ => "Draw box"
+        };
         DrawRegion.Visibility = node?.TypeId is "dbi.appearance" or "dbi.histogram" or "dbi.blob" or "dbi.ocr" or "dbi.barcode" or "dbi.locate" or "dbi.caliper.center" or "dbi.caliper.edge" or "dbi.image.colorrange"
             ? Visibility.Visible : Visibility.Collapsed;
         if (node == null || node.TypeId is "dbi.frame" or "dbi.distance.calibrated" or "dbi.distance.pixel" or "dbi.distance.fixture") return;
@@ -55,6 +72,7 @@ public partial class ToolBlockEditor
 
         void Commit()
         {
+            if (ReferenceEquals(node, newCounter)) newCounter = null;
             foreach (var residual in calibrationResiduals) residual.Text = "";
             CalibratedPixels.Source = null;
             if (CalibratedTab.IsSelected) ImageTab.IsSelected = true;
@@ -74,6 +92,7 @@ public partial class ToolBlockEditor
             Fields.Children.Add(input);
             input.TextChanged += (_, _) =>
             {
+                if (updatingColorRange) return;
                 var text = input.Text;
                 owner[key] = fallback switch
                 {
@@ -81,6 +100,8 @@ public partial class ToolBlockEditor
                     double when double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double n) && double.IsFinite(n) => JsonValue.Create(n),
                     _ => JsonValue.Create(text)
                 };
+                if (key == "SampleTolerance" && colorSample != null)
+                    UpdateColorLimits(data);
                 Commit();
             };
             return input;
@@ -216,11 +237,12 @@ public partial class ToolBlockEditor
                 AddCalibrationFields(data,Commit);
                 break;
             case "dbi.image.colorrange":
-                Fields.Children.Add(new TextBlock { Text = "Channel values: 0?255 for 8-bit or 0?65535 for 16-bit.", TextWrapping = TextWrapping.Wrap });
+                BuildColorSampleFields(data, Commit);
+                Fields.Children.Add(new TextBlock { Text = "Channel range 0–255 (8-bit) or 0–65535 (16-bit).", TextWrapping = TextWrapping.Wrap });
                 Field("RedMin","Red minimum",0); Field("RedMax","Red maximum",65535);
                 Field("GreenMin","Green minimum",0); Field("GreenMax","Green maximum",65535);
                 Field("BlueMin","Blue minimum",0); Field("BlueMax","Blue maximum",65535);
-                Field("SampleTolerance","Sample tolerance (levels)",0);
+                Field("SampleTolerance","Extra tolerance (levels)",0);
                 break;
             case "dbi.image.channel":
                 Choice<ImageChannel>("Channel","Image channel");
@@ -306,14 +328,14 @@ public partial class ToolBlockEditor
                 }
                 if (node.TypeId == "dbi.ocr")
                 {
-                    Field("Language","OCR language","eng");
+                    BuildOcrFields(data, Commit, Field("Language","Language code","eng"));
                     Field("TessdataPath","OCR language data folder","./tessdata");
                 }
                 if (node.TypeId is "dbi.ocr" or "dbi.barcode")
                 {
                     var threshold = Field("ThresholdValue",node.TypeId == "dbi.barcode"
                         ? "Binary threshold (0 disables fixed threshold)" : "Binary threshold (0 to 255)",127);
-                    var adaptive = new CheckBox { Content = "Adaptive threshold",
+                    var adaptive = new CheckBox { Content = "Adaptive threshold", Tag = "UseAdaptiveThreshold",
                         IsChecked = bool.TryParse(data["UseAdaptiveThreshold"]?.ToString(),out bool value) && value };
                     var fixtureRegion = new CheckBox { Content = "Region uses fixture coordinates",
                         IsChecked = bool.TryParse(data["RegionInFixture"]?.ToString(),out bool inFixture) && inFixture };
@@ -345,6 +367,25 @@ public partial class ToolBlockEditor
                 if (node.TypeId is not ("dbi.appearance" or "dbi.histogram" or "dbi.blob")) Field("BlurKernelSize","Blur kernel (px)",5);
                 if (node.TypeId == "dbi.blob")
                 {
+                    BuildObjectSampleFields(data);
+                    if (!FocusedInspection && data.ContainsKey("ObjectSample"))
+                    {
+                        var matchColor = new CheckBox { Content = "Match sample color", IsChecked = objectSample?.MatchColor == true };
+                        matchColor.Click += (_,_) =>
+                        {
+                            if (objectSample == null) return;
+                            objectSample = objectSample with { MatchColor = matchColor.IsChecked == true };
+                            data["ObjectSample"] = JsonSerializer.SerializeToNode(objectSample);
+                            Commit();
+                        };
+                        Fields.Children.Add(matchColor);
+                        var clear = new Button { Content = "Clear object sample" };
+                        clear.Click += ClearSampleClick;
+                        Fields.Children.Add(clear);
+                    }
+                }
+                if (node.TypeId == "dbi.blob" && !data.ContainsKey("ObjectSample"))
+                {
                     bool Enabled(string key) => bool.TryParse(data[key]?.ToString(),out var value) && value;
                     var mode = new ComboBox { Tag = "BlobSegmentation", ItemsSource = new[] {
                         "Hard fixed threshold", "Hard relative threshold", "Soft fixed threshold", "Previously segmented image", "Soft relative threshold", "Hard dynamic threshold" },
@@ -363,22 +404,28 @@ public partial class ToolBlockEditor
                     var leftTail = Field("BlobLeftTailPercent","Left tail (%)",5d);
                     var rightTail = Field("BlobRightTailPercent","Right tail (%)",5d);
                     var fraction = Field("BlobThresholdPercent","Threshold between tails (%)",50d);
+                    var polarity = AddBlobSegmentationFields(data,Commit);
                     void SetMode()
                     {
-                        blur.IsEnabled = mode.SelectedIndex != 3;
-                        unitLevel.IsEnabled = mode.SelectedIndex == 3;
-                        fixedThreshold.IsEnabled = mode.SelectedIndex == 0;
-                        leftTail.IsEnabled = rightTail.IsEnabled = mode.SelectedIndex is 1 or 4;
-                        fraction.IsEnabled = mode.SelectedIndex == 1;
-                        softLowPercent.IsEnabled = softHighPercent.IsEnabled = steps.IsEnabled = mode.SelectedIndex == 4;
-                        softLow.IsEnabled = softHigh.IsEnabled = mode.SelectedIndex == 2;
-                        foreach (var field in new[] { blur, unitLevel, fixedThreshold, leftTail, rightTail, fraction,
-                            softLowPercent, softHighPercent, steps, softLow, softHigh })
-                            field.Visibility = field.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
+                        // IsEnabled is inherited from the temporarily disabled editor during playback.
+                        static void Show(bool visible,params TextBox[] fields)
+                        {
+                            foreach (var field in fields)
+                            {
+                                field.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+                                field.IsEnabled = visible;
+                            }
+                        }
+                        polarity.IsEnabled = mode.SelectedIndex != 3;
+                        Show(mode.SelectedIndex != 3,blur);
+                        Show(mode.SelectedIndex == 3,unitLevel);
+                        Show(mode.SelectedIndex == 0,fixedThreshold);
+                        Show(mode.SelectedIndex is 1 or 4,leftTail,rightTail);
+                        Show(mode.SelectedIndex == 1,fraction);
+                        Show(mode.SelectedIndex == 4,softLowPercent,softHighPercent,steps);
+                        Show(mode.SelectedIndex == 2,softLow,softHigh);
                     }
-                    var polarity = AddBlobSegmentationFields(data,Commit);
                     SetMode();
-                    polarity.IsEnabled = blur.IsEnabled;
                     mode.SelectionChanged += (_,_) =>
                     {
                         data["UseRelativeBlobThreshold"] = mode.SelectedIndex is 1 or 4;
@@ -386,7 +433,6 @@ public partial class ToolBlockEditor
                         data["UseDynamicBlobThreshold"] = mode.SelectedIndex == 5;
                         unitLevel.Text = mode.SelectedIndex == 3 ? "255" : "0";
                         SetMode();
-                        polarity.IsEnabled = blur.IsEnabled;
                         Commit();
                     };
                     Field("MinArea","Minimum area (px²)",100d);
@@ -410,6 +456,9 @@ public partial class ToolBlockEditor
                 Field(prefix + "Height","Region height (px)",100,firstRegion);
                 break;
         }
+        if (FocusedInspection) GroupInspectionSettings();
+        if (node.TypeId == "dbi.ocr")
+            ShowManualPreprocessing(Fields.Children.OfType<CheckBox>().Single(c => c.Tag is "EnhanceText").IsChecked != true);
         ArrangeFields(Fields);
     }
 
@@ -686,6 +735,13 @@ public partial class ToolBlockEditor
                 parameters = histogram;
             }
             else parameters = node.Parameters?.Deserialize<VisionParameters>() ?? new();
+            if (node.TypeId == "dbi.blob" && node.Parameters is {} options && options.TryGetProperty("ObjectSample", out var data))
+            {
+                var sample = data.Deserialize<ObjectSample>() ?? throw new InvalidDataException("Missing object sample.");
+                sample.Validate();
+                if (options.TryGetProperty("AreaRule", out _) || options.TryGetProperty("Teaching", out _))
+                    throw new InvalidDataException("Use separate Count objects steps for an object sample and Auto Tune.");
+            }
         }
         catch (JsonException ex) { throw new InvalidDataException($"{node.Id}: {ex.Path} has an invalid value.",ex); }
         if (node.TypeId == "dbi.blob" && parameters.BlobUnitWeightLevel is < 0 or > 65535)
@@ -704,6 +760,8 @@ public partial class ToolBlockEditor
             throw new InvalidDataException($"{node.Id}: choose a valid morphology operation.");
         if (node.TypeId == "dbi.blob" && (parameters.MinArea < 0 || parameters.MaxArea < parameters.MinArea))
             throw new InvalidDataException($"{node.Id}: check the area limits.");
+        if (node.TypeId == "dbi.ocr" && !Enum.IsDefined(parameters.TextLayout))
+            throw new InvalidDataException($"{node.Id}: choose a text layout.");
         if (node.TypeId == "dbi.ocr" && string.IsNullOrWhiteSpace(parameters.Language))
             throw new InvalidDataException($"{node.Id}: choose an OCR language.");
         if (parameters.UseRoi && (parameters.GetRoiRect().Width <= 0 || parameters.GetRoiRect().Height <= 0))
@@ -715,6 +773,7 @@ public partial class ToolBlockEditor
         StartRegion(sender,e);
         if (!drawingRegion) return;
         polygonDraft = [];
+        RefreshBoxGuide();
         Surface.Focus();
         Status.Text = "Click polygon vertices. Double-click or press Enter to finish. Escape cancels.";
     }
@@ -723,10 +782,7 @@ public partial class ToolBlockEditor
     {
         if (e.Key == Key.Escape && (drawingRegion || pickCalibrationPoint != null || roiDrag != null))
         {
-            bool roiEdit = roiDrag != null;
-            CancelRegion();
-            DrawRunRegion(Steps.SelectedItem as RecipeNode);
-            Status.Text = roiEdit ? "ROI edit cancelled." : "Region selection cancelled.";
+            CancelBoxClick(sender,e);
             e.Handled = true;
             return;
         }
@@ -758,6 +814,7 @@ public partial class ToolBlockEditor
         CancelRegion();
         Settings.Text = data.ToJsonString(indented);
         ShowPolygon(points);
+        RefreshBoxGuide();
         Status.Text = $"Histogram polygon: {points.Length} vertices";
     }
 
@@ -771,9 +828,20 @@ public partial class ToolBlockEditor
     {
         if (imagePath == null)
         {
+            if (SourceSet.SelectedItem is ImageSet { Camera: not null })
+            {
+                InspectionError("Capture a frame in camera setup before drawing a box.");
+                return;
+            }
             ChooseImage(sender,e);
             if (imagePath == null) return;
         }
+        ArmDrawing();
+    }
+
+    private void ArmDrawing()
+    {
+        CancelElectricRun();
         CancelRegion();
         ResetPreviewMode();
         ImageRecords.SelectedItem = SelectedStep;
@@ -783,7 +851,7 @@ public partial class ToolBlockEditor
         {
             System.Windows.Media.Imaging.BitmapSource sample;
             try { sample = colorNode.TypeId == "dbi.pose.point" ? PosePointTeachingImage(colorNode) : TeachingInputImage(colorNode); }
-            catch (InvalidDataException ex) { Status.Text = ex.Message; return; }
+            catch (InvalidDataException ex) { DrawRunRegion(colorNode); InspectionError(ex.Message); return; }
             Canvas.SetLeft(RecordImageLayer,0);
             Canvas.SetTop(RecordImageLayer,0);
             RecordImageLayer.Width = sample.PixelWidth;
@@ -793,41 +861,53 @@ public partial class ToolBlockEditor
             RecordBackground.Visibility = Visibility.Visible;
             ImageViewer.SetSampleImage(sample);
         }
+        if (FocusedInspection) SetupScroll.ScrollToTop();
         drawingRegion = true;
         Surface.Focus();
         Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() => { if (drawingRegion) Surface.Focus(); }));
         Surface.Cursor = Cursors.Cross;
+        RefreshBoxGuide();
+        UpdateInspectionReport();
         Status.Text = Steps.SelectedItem is RecipeNode { TypeId: "dbi.caliper.center" or "dbi.caliper.edge" }
-            ? "Draw the scan region on the locator reference image."
+            ? "Drag a scan box across the edges. Press Escape to cancel."
             : "Drag a rectangle on the image. Press Escape to cancel.";
     }
 
-    private void BeginRegion(object sender, MouseButtonEventArgs e)
+    private void BeginRegion(object sender, MouseButtonEventArgs e) =>
+        e.Handled = BeginRegionAt(e.GetPosition(Surface),e.ClickCount);
+
+    internal bool BeginRegionAt(Point cursor, int clicks = 1)
     {
-        if (CompletePointPick(e.GetPosition(Surface)))
+        if (!EditorDock.IsEnabled) return false;
+        if (pickingObject)
         {
-            e.Handled = true;
-            return;
+            CancelRegion();
+            DrawRunRegion(Steps.SelectedItem as RecipeNode);
+            _ = StartPlayback(Playback.Once,pick:cursor,useCurrentFrame:true);
+            return true;
         }
-        if (!drawingRegion && BeginRoiDrag(e.GetPosition(Surface)))
+        if (CompletePointPick(cursor) || !drawingRegion && BeginRoiDrag(cursor)) return true;
+        if (CanDrawDirectly)
         {
-            e.Handled = true;
-            return;
+            bool teach = WaitingForObject && editableRoi == null;
+            ArmDrawing();
+            if (teach && drawingRegion) ArmObjectTeach();
         }
-        if (!drawingRegion) return;
+        if (!drawingRegion) return false;
         if (polygonDraft != null)
         {
-            var cursor = e.GetPosition(Surface);
             var point = new Point2d(Math.Clamp(Math.Floor(cursor.X),0,Surface.Width - 1),
                 Math.Clamp(Math.Floor(cursor.Y),0,Surface.Height - 1));
             if (polygonDraft.Count == 0 || polygonDraft[^1] != point) polygonDraft.Add(point);
             ShowPolygon(polygonDraft);
-            if (e.ClickCount == 2) Try(() => TeachPolygon(polygonDraft.ToArray()));
-            e.Handled = true;
-            return;
+            if (clicks == 2) Try(() => TeachPolygon(polygonDraft.ToArray()));
+            return true;
         }
-        regionStart = e.GetPosition(Surface);
-        Surface.CaptureMouse();
+        regionStart = cursor;
+        if (Surface.CaptureMouse()) return true;
+        CancelRegion();
+        DrawRunRegion(Steps.SelectedItem as RecipeNode);
+        return false;
     }
 
     private Rect Selection(Point end)
@@ -868,9 +948,21 @@ public partial class ToolBlockEditor
         {
             var end = cursor;
             var box = Selection(end);
+            if (teachingObject)
+            {
+                Canvas.SetLeft(SampleOutline,box.X);
+                Canvas.SetTop(SampleOutline,box.Y);
+                SampleOutline.Width = box.Width;
+                SampleOutline.Height = box.Height;
+                SampleOutline.Visibility = Visibility.Visible;
+                BoxHint.Text = $"{box.Width} × {box.Height} px    ·    Release to count similar objects";
+                Status.Text = "Include one entire object with a small margin. Esc cancels.";
+                return;
+            }
             if (RotatedRegionTeachingPose() is {} pose)
                 ShowFixtureDrag(new(start.X,start.Y),new(end.X,end.Y),pose);
             else ShowOutline(box);
+            BoxHint.Text = $"{box.Width} × {box.Height} px    ·    Release to apply";
             Status.Text = $"{(drawingSearchRegion ? "Search region" : "Region")}  X {box.X}  Y {box.Y}  W {box.Width}  H {box.Height} px   (release to apply, Esc cancels)";
         }
         else if (!drawingRegion && polygonDraft == null) UpdateRoiHoverCursor(cursor);
@@ -878,43 +970,74 @@ public partial class ToolBlockEditor
 
     private void EndRegion(object sender, MouseButtonEventArgs e)
     {
+        if (roiDrag == null && regionStart == null) return;
+        EndRegionAt(e.GetPosition(Surface));
+        e.Handled = true;
+    }
+
+    internal void EndRegionAt(Point end)
+    {
         if (roiDrag != null)
         {
-            FinishRoiDrag(e.GetPosition(Surface));
-            e.Handled = true;
+            FinishRoiDrag(end);
             return;
         }
         if (!regionStart.HasValue) return;
         var start = regionStart.Value;
-        var end = e.GetPosition(Surface);
         var box = Selection(end);
         var pose = RotatedRegionTeachingPose();
         bool search = drawingSearchRegion;
+        bool teach = teachingObject;
         CancelRegion();
+        if (teach)
+        {
+            DrawRunRegion(Steps.SelectedItem as RecipeNode);
+            _ = StartPlayback(Playback.Once, useCurrentFrame:true, sampleBox:box);
+            return;
+        }
+        if (Math.Abs(end.X - start.X) * ImageViewer.Scale < SystemParameters.MinimumHorizontalDragDistance &&
+            Math.Abs(end.Y - start.Y) * ImageViewer.Scale < SystemParameters.MinimumVerticalDragDistance)
+        {
+            if (Steps.SelectedItem is RecipeNode { TypeId: "dbi.image.colorrange" })
+            {
+                Try(() => TeachRegion(new Rect((int)Math.Floor(start.X), (int)Math.Floor(start.Y), 1, 1)));
+                DrawRunRegion(Steps.SelectedItem as RecipeNode);
+                return;
+            }
+            DrawRunRegion(Steps.SelectedItem as RecipeNode);
+            Status.Text = "Drag across the image to draw a box.";
+            return;
+        }
         Try(() => { if (search) TeachSearchRegion(box); else if (pose is {} rotated) TeachFixtureDrag(new(start.X,start.Y),new(end.X,end.Y),rotated); else TeachRegion(box); });
+        DrawRunRegion(Steps.SelectedItem as RecipeNode);
     }
 
     private void ReleaseRegion(object sender, MouseEventArgs e)
     {
         CancelRegion();
-        UpdateRoiEditor(Steps.SelectedItem as RecipeNode,ImageRecords.SelectedItem as ImageRecord);
+        DrawRunRegion(Steps.SelectedItem as RecipeNode);
     }
 
     private void CancelRegion()
     {
         pickCalibrationPoint = null;
         drawingRegion = false;
+        pickingObject = false;
+        teachingObject = false;
+        SampleOutline.Visibility = Visibility.Collapsed;
         drawingSearchRegion = false;
         polygonDraft = null;
         roiDrag = null;
         roiDraft = null;
         editableRoi = null;
+        RunGraphics.Visibility = Visibility.Visible;
         HideRoiOverlay();
         PolygonOutline.Visibility = Visibility.Collapsed;
         regionStart = null;
         Surface.Cursor = null;
         if (Surface.IsMouseCaptured) Surface.ReleaseMouseCapture();
         Outline.Visibility = Visibility.Collapsed;
+        RefreshBoxGuide();
     }
 
     internal void TeachRegion(Rect box)
@@ -927,28 +1050,18 @@ public partial class ToolBlockEditor
         switch (node.TypeId)
         {
             case "dbi.image.colorrange":
-                var colorSample = TeachingInputImage(node);
+                var colorImage = TeachingInputImage(node);
                 var toleranceText = data["SampleTolerance"]?.ToString() ?? "0";
                 if (!int.TryParse(toleranceText,out int tolerance) || tolerance is < 0 or > 65535)
                     throw new InvalidDataException("Sample tolerance must be between 0 and 65535.");
-                using (var sampledImage = ImageViewport.ToPixelMat(colorSample))
-                using (var sampledRegion = new Mat(sampledImage,box))
-                using (var channel = new Mat())
-                {
-                    if (sampledRegion.Channels() < 3) throw new InvalidDataException("Color sampling requires a color image.");
-                    int max = sampledRegion.Depth() == MatType.CV_16U ? 65535 : 255;
-                    string[] names = ["Blue","Green","Red"];
-                    for (int index = 0; index < 3; index++)
-                    {
-                        Cv2.ExtractChannel(sampledRegion,channel,index);
-                        Cv2.MinMaxLoc(channel,out double minimum,out double maximum);
-                        data[names[index] + "Min"] = Math.Max(0,(int)minimum - tolerance);
-                        data[names[index] + "Max"] = Math.Min(max,(int)maximum + tolerance);
-                    }
-                }
+                var sample = MeasurePatch(colorImage, box);
+                measuredColor = (colorImage, sample);
+                data["Sample"] = JsonSerializer.SerializeToNode(sample);
+                ApplyColorLimits(data, sample, tolerance);
                 Settings.Text = data.ToJsonString(indented);
-                ShowOutline(box);
-                Status.Text = $"{node.Id}: sampled {box.Width} x {box.Height} pixels";
+                referenceBox = (node.Id,Preview.Source,box);
+                DrawRunRegion(node);
+                Status.Text = $"Color sample   {box.Width} × {box.Height} px";
                 return;
             case "dbi.locate":
                 using (var pixels = ImageViewport.ToPixelMat(TeachingInputImage(node)))
@@ -1042,7 +1155,9 @@ public partial class ToolBlockEditor
             default: throw new InvalidDataException("This tool has no image region.");
         }
         Settings.Text = data.ToJsonString(indented);
+        if (node.TypeId == "dbi.locate") referenceBox = (node.Id,Preview.Source,box);
         ShowOutline(box);
+        RefreshBoxGuide();
         Status.Text = $"{node.Id}: ({box.X}, {box.Y}), {box.Width} x {box.Height} px";
     }
 }

@@ -34,6 +34,9 @@ public class VisionResult
     /// </summary>
     public string? Text { get; set; }
 
+    /// <summary>Recognized words in input image coordinates, including the region offset.</summary>
+    public Rect[] WordBounds { get; set; } = [];
+
     /// <summary>
     /// Barcode: Decoded barcode value
     /// </summary>
@@ -49,6 +52,8 @@ public class VisionResult
     /// </summary>
     public Rect? MatchLocation { get; set; }
     public Pose2D? MatchPose { get; set; }
+    /// <summary>Full-frame corners for a rotated or scaled pattern match.</summary>
+    public Point[] MatchCorners { get; set; } = [];
 
     /// <summary>
     /// Pattern Match: Match score (0.0 - 1.0)

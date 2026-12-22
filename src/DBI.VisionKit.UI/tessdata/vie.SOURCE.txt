@@ -1,0 +1,6 @@
+Vietnamese language model for Tesseract OCR
+Source  https://github.com/tesseract-ocr/tessdata_fast/blob/main/vie.traineddata
+Git blob  e54a5912fb634c581c4a45ae9f37cbc021ec7140
+SHA-256  79df64caf7bcfb2a27df5042ecb6121e196eada34da774956995747636d5bfa1
+License  Apache License 2.0, included in vie.LICENSE.txt
+The model is distributed unchanged.

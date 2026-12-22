@@ -105,7 +105,7 @@ public partial class MainWindow
         {
             tab.Header = camera.Label;
             tab.Tag = camera;
-            tab.Content = new CameraSetupEditor(camera,source =>
+            var setup = new CameraSetupEditor(camera,source =>
             {
                 if (source.Camera != null)
                 {
@@ -115,6 +115,8 @@ public partial class MainWindow
                     {
                         existing.Camera = source.Camera;
                         existing.CameraPreview = source.CameraPreview;
+                        foreach (var editor in WorkspaceTabs.Items.OfType<TabItem>().Select(item => item.Tag).OfType<ToolBlockEditor>())
+                            editor.CameraSourceChanged(existing);
                     }
                     HomeSource.SelectedItem = existing ?? source;
                     return;
@@ -122,6 +124,18 @@ public partial class MainWindow
                 imageSets.Add(source);
                 SourceSets.SelectedItem = source;
             },imageSets.Select(set => set.Camera).OfType<CameraSource>().Where(source => string.Equals(source.Device.Mac,camera.Mac,StringComparison.OrdinalIgnoreCase)));
+            setup.InspectionRequested += profile =>
+            {
+                if (imageSets.FirstOrDefault(set => set.Camera == profile) is not { } source)
+                {
+                    setup.Status.Text = "Camera settings changed. Capture another frame to continue.";
+                    return;
+                }
+                HomeSource.SelectedItem = source;
+                ShowHome(this,new RoutedEventArgs());
+                ShowHomeStep(true);
+            };
+            tab.Content = setup;
         }
         WorkspaceTabs.SelectedItem = tab;
     }
@@ -164,11 +178,27 @@ public partial class MainWindow
         var tabs = WorkspaceTabs.Items.OfType<TabItem>().Where(tab => tab.Tag is ToolBlockEditor).ToArray();
         var editors = tabs.Select(tab => (ToolBlockEditor)tab.Tag).ToArray();
         if (editors.Length == 0) return;
+        int needsSample = Array.FindIndex(editors,editor => editor.WaitingForObject && !editor.EditingRegion);
+        if (needsSample >= 0)
+        {
+            if (!InOperatorMode) WorkspaceTabs.SelectedItem = tabs[needsSample];
+            WorkspaceRunStatus.Text = "Teach one object or choose Use thresholds before counting.";
+            return;
+        }
+        int editing = Array.FindIndex(editors,editor => editor.EditingRegion);
+        if (editing >= 0)
+        {
+            if (!InOperatorMode) WorkspaceTabs.SelectedItem = tabs[editing];
+            WorkspaceRunStatus.Text = "Finish the selection or press Esc before running.";
+            return;
+        }
         if (editors.Any(editor => !editor.EditorDock.IsEnabled))
         {
             WorkspaceRunStatus.Text = "Wait for the current ToolBlock operation to finish.";
             return;
         }
+        if (continuous)
+            foreach (var editor in editors) editor.ShowLiveResults();
         using var stop = new CancellationTokenSource();
         workspaceRun = stop;
         OperatorButton.IsEnabled = false;
@@ -574,7 +604,8 @@ public partial class MainWindow
         {
             var editor = new ToolBlockEditor(imageSets);
             await editor.LoadBlock(dialog.FileName);
-            editor.SourceSet.SelectedItem = SourceSets.SelectedItem;
+            editor.SelectInspectionTool();
+            editor.SourceSet.SelectedItem = HomeTab.IsSelected ? HomeSource.SelectedItem : SourceSets.SelectedItem;
             AddEditorTab(editor);
         }
         catch (Exception ex) { MessageBox.Show(this,ex.Message,"Load ToolBlock"); }
@@ -609,6 +640,7 @@ public partial class MainWindow
             ((ToolBlockEditor)((TabItem)item.Tag).Tag).RemoveBlockReference(index);
         editor.ResultsInvalidated -= InvalidateOperatorCycle;
         editor.PlaybackChanged -= RefreshPlayback;
+        editor.HelpRequested -= ShowQuickStart;
         editor.PaletteRequested -= ShowToolPalette;
         editor.DetachFromWorkspace();
         InvalidateOperatorCycle();
@@ -639,6 +671,7 @@ public partial class MainWindow
         InvalidateOperatorCycle();
         editor.ResultsInvalidated += InvalidateOperatorCycle;
         editor.PlaybackChanged += RefreshPlayback;
+        editor.HelpRequested += ShowQuickStart;
         editor.PaletteRequested += ShowToolPalette;
         editor.FocusInspection();
         editor.PaletteColumn.Width = new GridLength(0);
@@ -774,12 +807,13 @@ public partial class MainWindow
         await OpenWorkspaceFile(dialog.FileName);
     }
 
-    private async Task OpenWorkspaceFile(string path)
+    internal async Task<MainWindow?> OpenWorkspaceFile(string path)
     {
         MainWindow? opened = null;
         try
         {
             var document = new WorkspaceDocument();
+            path = Path.GetFullPath(path);
             var state = await document.Open(path);
             opened = new MainWindow();
             opened.workspaceDocument = document;
@@ -825,36 +859,70 @@ public partial class MainWindow
             opened.workspaceChanges.MarkSaved(opened.CaptureWorkspace(path));
             opened.Show();
             opened.RememberWorkspace(path);
+            return opened;
         }
         catch (Exception ex)
         {
             if (opened != null) { opened.closeApproved = true; opened.Close(); }
             RefreshRecentWorkspaces();
             MessageBox.Show(this,ex.Message,"Open workspace");
+            return null;
         }
+    }
+
+    // Preview only guided checks backed by local files. Never start a camera on launch.
+    internal async Task PreviewLocalInspection()
+    {
+        if (ActiveEditor == null) return;
+        var editors = WorkspaceTabs.Items.OfType<TabItem>().Select(tab => tab.Tag).OfType<ToolBlockEditor>().ToArray();
+        if (editors.Any(editor => !editor.FocusedInspection ||
+            editor.SourceSet.SelectedItem is not ImageSet { Camera: null, Files.Count: > 0 })) return;
+        foreach (var editor in editors) editor.ElectricMode.IsChecked = true;
+        await StartWorkspace(false);
+    }
+
+    private void OpenGuide(object sender, RoutedEventArgs e) => ShowQuickStart(ActiveEditor?.SelectedTask);
+
+    private async void ShowQuickStart(ToolBlockEditor.InspectionTask? task)
+    {
+        if (new QuickStartWindow(task) { Owner = this }.ShowDialog() == true)
+            await OpenExample(task ?? ToolBlockEditor.InspectionTasks.Single(t => t.TypeId == "dbi.blob"),0);
     }
 
     private async void OpenCaliperSample(object sender,RoutedEventArgs e) =>
         await OpenSample("Caliper", "Caliper inspection", ["reference","shifted","lower","upper","wide","missing","single-edge","outside"]);
 
     private async void OpenFlangeSample(object sender,RoutedEventArgs e) =>
-        await OpenSample("Flange", "Flange bore", FlangeFrames, sender == HomeSample ? previewIndex : 0);
+        await OpenSample("Flange", "Flange bore", InspectionExamples.FlangeFrames);
 
-    private async Task OpenSample(string sample, string title, string[] frames, int index = 0)
+    private async void OpenHoleSample(object sender,RoutedEventArgs e) =>
+        await OpenExample(ToolBlockEditor.InspectionTasks.Single(task => task.TypeId == "dbi.blob"),
+            HomeSource.SelectedItem == null ? previewIndex : 0);
+
+    private Task OpenExample(ToolBlockEditor.InspectionTask task,int index) =>
+        ShowExampleWindow(task.Title,editor => InspectionExamples.Prepare(editor,task,index));
+
+    private Task OpenSample(string sample, string title, string[] frames, int index = 0) =>
+        ShowExampleWindow(title,async editor =>
+        {
+            var folder = Path.Combine(AppContext.BaseDirectory,"Samples",sample);
+            await editor.LoadBlock(Path.Combine(folder,"part.vision.json"));
+            editor.LoadImages(frames.Select(name => Path.Combine(folder,"images",name + ".png")).ToArray());
+            editor.Steps.SelectedIndex = 2;
+            editor.FramePicker.SelectedIndex = index;
+        });
+
+    private async Task ShowExampleWindow(string title,Func<ToolBlockEditor,Task> prepare)
     {
         MainWindow? opened = null;
         try
         {
-            var folder = Path.Combine(AppContext.BaseDirectory,"Samples",sample);
             opened = new MainWindow();
             var editor = new ToolBlockEditor(opened.imageSets);
-            await editor.LoadBlock(Path.Combine(folder,"part.vision.json"));
-            editor.LoadImages(frames.Select(name => Path.Combine(folder,"images",name + ".png")).ToArray());
+            await prepare(editor);
             opened.SourceSets.SelectedIndex = 0;
             opened.AddEditorTab(editor);
-            editor.FramePicker.SelectedIndex = index;
-            editor.Steps.SelectedIndex = 2;
-            opened.Title = $"{title} | DBI VisionKit";
+            opened.Title = $"{title} example | DBI VisionKit";
             opened.workspaceChanges.MarkSaved(opened.CaptureWorkspace(opened.ChangeReferencePath));
             opened.Show();
             await opened.StartWorkspace(false);
@@ -877,6 +945,12 @@ public partial class MainWindow
         InitializeComponent();
         HomeSource.ItemsSource = imageSets;
         InspectionTasks.ItemsSource = ToolBlockEditor.InspectionTasks;
+        PreviewStrip.FrameSelected += index =>
+        {
+            previewIndex = index;
+            RefreshHomePreview();
+        };
+        ChooseSourceStep(this,new RoutedEventArgs());
         UpdateSidebar();
         WorkspaceHistoryList.ItemsSource = workspaceHistory;
         ShowCycle(null);
@@ -894,9 +968,11 @@ public partial class MainWindow
         DataContext = _viewModel;
         
         SourceImageContainer.SizeChanged += (_, _) => DrawAllRoiRectangles();
+        SandboxOutput.SizeChanged += (_, _) => DrawSandboxResults();
         _viewModel.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(MainViewModel.OriginalImage)) DrawAllRoiRectangles();
+            if (e.PropertyName == nameof(MainViewModel.ProcessedImage)) DrawSandboxResults();
         };
 
         // Subscribe to RoiRegions changes to update display
@@ -911,14 +987,60 @@ public partial class MainWindow
         Closing += ConfirmWorkspaceClose;
     }
 
+    // The bitmap contains the full-resolution marks. Redraw the outlines in
+    // screen units so that they stay legible on a small monitor or a 4K frame.
+    private void DrawSandboxResults()
+    {
+        SandboxBoxes.Data = SandboxMeasurement.Data = null;
+        if (_viewModel?.ProcessedImage is not {} image || SandboxOutput.ActualWidth <= 0 || SandboxOutput.ActualHeight <= 0) return;
+        double scale = Math.Min(SandboxOutput.ActualWidth / image.PixelWidth, SandboxOutput.ActualHeight / image.PixelHeight);
+        double left = (SandboxOutput.ActualWidth - image.PixelWidth * scale) / 2;
+        double top = (SandboxOutput.ActualHeight - image.PixelHeight * scale) / 2;
+        Point ToView(Point pixel) => new(left + pixel.X * scale, top + pixel.Y * scale);
+        var boxes = new StreamGeometry();
+        using (var context = boxes.Open())
+        {
+            foreach (var shape in _viewModel.OverlayShapes)
+            {
+                if (shape.Type == ShapeType.Rectangle)
+                {
+                    if (shape.Corners is { Length: 4 } corners)
+                    {
+                        context.BeginFigure(ToView(corners[0]),false,true);
+                        for (int i = 1; i < corners.Length; i++) context.LineTo(ToView(corners[i]),true,false);
+                        continue;
+                    }
+                    var box = shape.Bounds;
+                    context.BeginFigure(ToView(box.TopLeft),false,true);
+                    context.LineTo(ToView(box.TopRight),true,false);
+                    context.LineTo(ToView(box.BottomRight),true,false);
+                    context.LineTo(ToView(box.BottomLeft),true,false);
+                }
+                else if (shape.Type == ShapeType.Line)
+                {
+                    var a = ToView(shape.StartPoint);
+                    var b = ToView(shape.EndPoint);
+                    var marks = new GeometryGroup();
+                    marks.Children.Add(new LineGeometry(a,b));
+                    marks.Children.Add(new EllipseGeometry(a,3,3));
+                    marks.Children.Add(new EllipseGeometry(b,3,3));
+                    marks.Freeze();
+                    SandboxMeasurement.Data = marks;
+                }
+            }
+        }
+        boxes.Freeze();
+        SandboxBoxes.Data = boxes;
+    }
+
     private void SourceImageContainer_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (_viewModel == null || sender is not Grid container) return;
+        if (_viewModel?.OriginalImage == null || sender is not Grid container) return;
 
         var position = e.GetPosition(container);
         
         // Check if clicking on an existing ROI
-        int clickedRoiId = GetRoiAtPoint(position);
+        int clickedRoiId = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? -1 : GetRoiAtPoint(position);
         if (clickedRoiId > 0)
         {
             _viewModel.SelectRoi(clickedRoiId);
@@ -927,7 +1049,8 @@ public partial class MainWindow
         }
 
         // Start drawing new ROI
-        container.CaptureMouse();
+        if (!container.CaptureMouse()) return;
+        container.Focus();
         _viewModel.StartRoiSelection(position, container.ActualWidth, container.ActualHeight);
         
         // Show drawing rectangle
@@ -946,14 +1069,23 @@ public partial class MainWindow
 
     private void SourceImageContainer_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
-        if (_viewModel == null || sender is not Grid container) return;
+        if (_viewModel?.IsDrawingRoi != true || sender is not Grid container) return;
 
-        container.ReleaseMouseCapture();
+        _viewModel.UpdateRoiSelection(e.GetPosition(container),container.ActualWidth,container.ActualHeight);
         _viewModel.EndRoiSelection();
+        container.ReleaseMouseCapture();
         
         // Hide drawing rectangle and redraw all saved ROIs
         RoiRectangle.Visibility = Visibility.Collapsed;
         DrawAllRoiRectangles();
+    }
+
+    private void CancelSandboxBox(object sender,RoutedEventArgs e)
+    {
+        if (_viewModel?.IsDrawingRoi != true) return;
+        _viewModel.CancelRoiSelection();
+        RoiRectangle.Visibility = Visibility.Collapsed;
+        if (SourceImageContainer.IsMouseCaptured) SourceImageContainer.ReleaseMouseCapture();
     }
 
     /// <summary>
@@ -961,7 +1093,8 @@ public partial class MainWindow
     /// </summary>
     private int GetRoiAtPoint(Point canvasPoint)
     {
-        foreach (var kvp in _roiRectToId)
+        // A Shift-drag may have placed a smaller box on top of an older one.
+        foreach (var kvp in _roiRectToId.Reverse())
         {
             var rect = kvp.Key;
             double left = Canvas.GetLeft(rect);
@@ -1016,28 +1149,23 @@ public partial class MainWindow
 
         if (_viewModel.OriginalImage == null) return;
 
-        // Draw all saved ROIs
-        var colors = new[] { "#00FF00", "#FF6600", "#00AAFF", "#FF00FF", "#FFFF00" };
-        int colorIndex = 0;
-
         foreach (var roi in _viewModel.Parameters.RoiRegions)
         {
             var roiRect = new System.Windows.Rect(roi.X, roi.Y, roi.Width, roi.Height);
             var (left, top, width, height) = ImageToCanvasRect(roiRect);
 
-            var color = colors[colorIndex % colors.Length];
-            colorIndex++;
-            
             bool isSelected = roi.Id == _viewModel.SelectedRoiId;
+            bool active = isSelected || !_viewModel.HasSelectedRoi && roi == _viewModel.Parameters.RoiRegions[0];
 
             // Create rectangle
             var rect = new Rectangle
             {
                 Width = width,
                 Height = height,
-                Stroke = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color)),
-                StrokeThickness = isSelected ? 4 : 2,
-                Fill = new SolidColorBrush(Color.FromArgb(isSelected ? (byte)64 : (byte)32, 0, 255, 0)),
+                Stroke = active ? Brushes.DeepSkyBlue : Brushes.LightSteelBlue,
+                StrokeThickness = active ? 2.5 : 1.5,
+                StrokeDashArray = active ? null : new DoubleCollection { 4,3 },
+                Fill = new SolidColorBrush(Color.FromArgb(active ? (byte)35 : (byte)12, 0, 178, 255)),
                 Cursor = Cursors.Hand
             };
             
@@ -1084,13 +1212,13 @@ public partial class MainWindow
 
             var label = new Border
             {
-                Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(color)),
+                Background = active ? Brushes.RoyalBlue : Brushes.SlateGray,
                 Padding = new Thickness(4, 2, 4, 2),
                 Child = labelPanel
             };
 
             Canvas.SetLeft(label, left);
-            Canvas.SetTop(label, top - 22);
+            Canvas.SetTop(label, Math.Max(0,top - 22));
             RoiCanvas.Children.Add(label);
         }
     }

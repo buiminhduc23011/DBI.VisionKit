@@ -29,6 +29,13 @@ public sealed class LegacyBlobGraphTool(Func<IVisionTool> factory) : IGraphTool
     {
         var frame = (Frame)inputs["frame"]!;
         var parameters = node.Parameters is { } json ? json.Deserialize<VisionParameters>() ?? throw new InvalidDataException("Invalid Blob parameters") : new VisionParameters();
+        if (node.Parameters is { } options && options.TryGetProperty("ObjectSample", out var sampleJson))
+        {
+            if (options.TryGetProperty("AreaRule", out _) || options.TryGetProperty("Teaching", out _))
+                throw new InvalidDataException("Use a separate Count objects step for a sample and for Auto Tune.");
+            var sample = sampleJson.Deserialize<ObjectSample>() ?? throw new InvalidDataException("Missing object sample.");
+            return sample.Count(frame, parameters, cancellationToken);
+        }
         var tool = factory();
         var result = await tool.ExecuteAsync(parameters.BlobUnitWeightLevel > 0 || parameters.UseSoftBlobThreshold || parameters.UseDynamicBlobThreshold || parameters.UseRelativeBlobThreshold ? frame.Pixels : frame.Pixels8, parameters, cancellationToken);
         try
@@ -118,7 +125,7 @@ public sealed class LegacyBlobGraphTool(Func<IVisionTool> factory) : IGraphTool
         stats.At<int>(label,(int)ConnectedComponentsTypes.Left),stats.At<int>(label,(int)ConnectedComponentsTypes.Top),
         stats.At<int>(label,(int)ConnectedComponentsTypes.Width),stats.At<int>(label,(int)ConnectedComponentsTypes.Height));
 
-    private static BlobMeasurement[] MeasureHoles(Mat binary,Point offset,int firstId,int firstIndex,Guid imageId,CancellationToken token)
+    internal static BlobMeasurement[] MeasureHoles(Mat binary,Point offset,int firstId,int firstIndex,Guid imageId,CancellationToken token)
     {
         using var background = new Mat();
         Cv2.InRange(binary,Scalar.All(0),Scalar.All(0),background);

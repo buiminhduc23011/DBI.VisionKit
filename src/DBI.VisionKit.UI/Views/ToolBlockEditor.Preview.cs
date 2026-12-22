@@ -28,6 +28,8 @@ public partial class ToolBlockEditor
     {
         graphicsEnabled = ShowGraphics.IsChecked == true;
         GraphicsLayer.Visibility = graphicsEnabled ? Visibility.Visible : Visibility.Collapsed;
+        RefreshBoxGuide();
+        UpdateInspectionReport();
     }
 
     private void ResetPreviewMode()
@@ -40,11 +42,14 @@ public partial class ToolBlockEditor
 
     private void ClearPreviewPixels()
     {
+        referenceBox = null;
+        measuredColor = null;
         Preview.Source = null;
         grayInput = grayPreview = null;
         RecordImageLayer.Tag = RecordImageLayer.Source = null;
         MaskOverlay.Tag = MaskOverlay.Source = null;
         RecordBackground.Visibility = Visibility.Collapsed;
+        RefreshBoxGuide();
     }
 
     private ImageRecord? ResolvePreview(ImageRecord? record, RecipeNode? node)

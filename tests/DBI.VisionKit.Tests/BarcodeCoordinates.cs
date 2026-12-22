@@ -41,7 +41,7 @@ public class BarcodeCoordinates
             Nodes = { new("image","dbi.frame"), new RecipeNode("reader","dbi.barcode")
                 { Parameters = System.Text.Json.JsonSerializer.SerializeToElement(parameters) } },
             Links = { new("image","frame","reader","frame") },
-            Outputs = { new("code","reader","text"), new("format","reader","format"), new("location","reader","location"), new("locationPx","reader","locationPx") }
+            Outputs = { new("code","reader","text"), new("format","reader","format"), new("location","reader","location"), new("locationPx","reader","locationPx"), new("boxes","reader","boxes") }
         };
         using var result = await new VisionRuntime(ToolBlockCatalog.CreateRegistry()).RunAsync(recipe,frame);
         Assert.Equal(GraphRunStatus.Completed,result.Status);
@@ -51,6 +51,14 @@ public class BarcodeCoordinates
         Assert.Equal(point,result.Outputs["locationPx"]);
         Assert.InRange(point.X,80,200);
         Assert.InRange(point.Y,60,180);
+        var corners = Assert.Single(Assert.IsType<Point[][]>(result.Outputs["boxes"]));
+        Assert.Equal(4,corners.Length);
+        Assert.All(corners,corner =>
+        {
+            Assert.InRange(corner.X,80,200);
+            Assert.InRange(corner.Y,60,180);
+        });
+        Assert.Equal(point,new Point((corners[0].X + corners[2].X) / 2,(corners[0].Y + corners[2].Y) / 2));
     }
 
     [Fact]
@@ -80,6 +88,7 @@ public class BarcodeCoordinates
         using var frame = Frame.CopyOf(image,"test");
         var data = Path.GetFullPath("../../../../../src/DBI.VisionKit.UI/tessdata",AppContext.BaseDirectory);
         var parameters = new VisionParameters { TessdataPath = data, Language = "eng" };
+        parameters.SetRoi(new Rect(8,20,425,90));
         var recipe = new Recipe
         {
             Nodes = { new("image","dbi.frame"), new RecipeNode("reader","dbi.ocr")
@@ -91,6 +100,15 @@ public class BarcodeCoordinates
         Assert.Equal(GraphRunStatus.Completed,result.Status);
         Assert.Contains("VISION",Assert.IsType<string>(result.Outputs["text"]));
         Assert.InRange(Assert.IsType<double>(result.Outputs["confidence"]),0,1);
+        var words = Assert.IsType<Point[][]>(result.Nodes["reader"].Outputs["boxes"]);
+        Assert.NotEmpty(words);
+        Assert.All(words,word =>
+        {
+            Assert.Equal(4,word.Length);
+            Assert.InRange(word[0].Y,36,48);
+            Assert.InRange(word[2].Y,81,93);
+            Assert.True(word[2].X > word[0].X);
+        });
     }
 
     [Fact]
@@ -130,6 +148,11 @@ public class BarcodeCoordinates
         var point = Assert.IsType<Point>(result.Outputs["location"]);
         Assert.InRange(point.X,70,190);
         Assert.InRange(point.Y,100,220);
+        var corners = Assert.Single(Assert.IsType<Point[][]>(result.Nodes["reader"].Outputs["boxes"]));
+        Assert.True(corners[0].X == corners[1].X && corners[0].Y < corners[1].Y);
+        Assert.True(corners[1].X > corners[2].X && corners[1].Y == corners[2].Y);
+        Assert.InRange(Math.Abs(point.X-(corners[0].X + corners[2].X)/2),0,1);
+        Assert.InRange(Math.Abs(point.Y-(corners[0].Y + corners[2].Y)/2),0,1);
     }
 
     [Fact]
@@ -154,6 +177,15 @@ public class BarcodeCoordinates
         using var result = await new VisionRuntime(ToolBlockCatalog.CreateRegistry()).RunAsync(recipe,frame);
         Assert.Equal(GraphRunStatus.Completed,result.Status);
         Assert.Contains("VISION",Assert.IsType<string>(result.Outputs["text"]));
+        var words = Assert.IsType<Point[][]>(result.Nodes["reader"].Outputs["boxes"]);
+        Assert.NotEmpty(words);
+        Assert.All(words,word =>
+        {
+            Assert.Equal(4,word.Length);
+            Assert.True(word[0].X == word[1].X && word[0].Y < word[1].Y);
+            Assert.InRange(word[0].X,82,94);
+            Assert.InRange(word[2].X,37,49);
+        });
     }
 
     private static Mat CodeImage()

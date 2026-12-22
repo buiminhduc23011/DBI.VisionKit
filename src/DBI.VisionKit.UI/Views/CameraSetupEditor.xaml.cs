@@ -149,6 +149,8 @@ public partial class CameraSetupEditor : System.Windows.Controls.UserControl
     }
     private const string DeviceDefault = "Camera setting";
     private readonly Action<ImageSet> addSource;
+    internal event Action<CameraSource>? InspectionRequested;
+    private CameraSource? capturedProfile;
     private bool initialized;
     private GigECapture.ExposureRange? exposureRange;
     private GigECapture.LevelRange? blackLevelRange,gainRange;
@@ -177,6 +179,10 @@ public partial class CameraSetupEditor : System.Windows.Controls.UserControl
 
     private void FormatChanged(object sender,System.Windows.Controls.SelectionChangedEventArgs e)
     {
+        capturedProfile = null;
+        InspectFrame.Visibility = Visibility.Collapsed;
+        Preview.Source = null;
+        Save.IsEnabled = false;
         GrabFrame.IsEnabled = false;
         if (Formats.SelectedItem is not string format) return;
         saved.TryGetValue(format,out var profile);
@@ -256,7 +262,7 @@ public partial class CameraSetupEditor : System.Windows.Controls.UserControl
         Acquire.IsEnabled = formats.Length > 0;
         if (device.IsUsb)
         {
-            Status.Text = formats.Length == 0 ? "No supported video formats on this camera." : $"{device.Label}   Click Initialize Acquisition to grab a frame.";
+            Status.Text = formats.Length == 0 ? "No supported video formats on this camera." : $"{device.Label}   Select a format and click Capture frame.";
             Formats.SelectedItem = formats.Contains(previousFormat) ? previousFormat : formats.FirstOrDefault();
             return;
         }
@@ -376,6 +382,8 @@ public partial class CameraSetupEditor : System.Windows.Controls.UserControl
             var profile = ReadProfile();
             saved[profile.Format] = profile;
             addSource(new ImageSet(profile));
+            capturedProfile = null;
+            InspectFrame.Visibility = Visibility.Collapsed;
             Status.Text = $"{device.Label}   {profile.Format}   Available in the ToolBlock image source list.";
         }
         catch (InvalidDataException ex) { Status.Text = ex.Message; }
@@ -399,6 +407,8 @@ public partial class CameraSetupEditor : System.Windows.Controls.UserControl
             var result = await Task.Run(() => GigECapture.TuneImaging(profile,stop.Token),stop.Token);
             stop.Token.ThrowIfCancellationRequested();
             Preview.Source = result.Image;
+            capturedProfile = null;
+            InspectFrame.Visibility = Visibility.Collapsed;
             Save.IsEnabled = true;
             ManualExposure.IsChecked = true;
             ExposureTime.Text = result.Exposure.ToString();
@@ -417,7 +427,6 @@ public partial class CameraSetupEditor : System.Windows.Controls.UserControl
     private async void Grab(object sender,RoutedEventArgs e) => await Run(async () =>
     {
         var profile = ReadProfile();
-        var format = profile.Format;
         Status.Text = profile.TriggerSource is {} external ? $"Waiting for {external}…" : "Acquiring image…";
         using var stop = new CancellationTokenSource();
         acquisition = stop;
@@ -438,13 +447,25 @@ public partial class CameraSetupEditor : System.Windows.Controls.UserControl
             StopCapture.Visibility = Visibility.Collapsed;
             acquisition = null;
         }
+        PresentCapture(profile,image);
+    });
+
+    internal void PresentCapture(CameraSource profile, BitmapSource image)
+    {
         Preview.Source = image;
-        saved[format] = profile;
+        saved[profile.Format] = profile;
         addSource(new ImageSet(profile) { CameraPreview = image });
+        capturedProfile = profile;
+        InspectFrame.Visibility = Visibility.Visible;
         Save.IsEnabled = true;
         GrabFrame.IsEnabled = true;
-        Status.Text = $"{device.Label}   {image.PixelWidth} × {image.PixelHeight}   {format}   Available in the ToolBlock image source list.";
-    });
+        Status.Text = $"{image.PixelWidth} × {image.PixelHeight}   {profile.Format}   Choose an inspection task or adjust the settings and capture again.";
+    }
+
+    private void InspectCapture(object sender, RoutedEventArgs e)
+    {
+        if (capturedProfile is { } profile) InspectionRequested?.Invoke(profile);
+    }
 
     private async void SaveFrame(object sender,RoutedEventArgs e)
     {

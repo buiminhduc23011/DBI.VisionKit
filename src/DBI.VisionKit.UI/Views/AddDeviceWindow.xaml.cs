@@ -15,12 +15,14 @@ public partial class AddDeviceWindow : Window
         scan = operation;
         Refresh.IsEnabled = false;
         Devices.ItemsSource = null;
-        Status.Text = "Searching for GigE Vision cameras…";
+        Status.Text = "Searching for USB and GigE Vision cameras…";
         try
         {
             var cameras = await GigEVisionDiscovery.Discover(operation.Token);
             Devices.ItemsSource = cameras;
-            Status.Text = cameras.Length == 0 ? "No GigE Vision cameras found." : $"{cameras.Length} device(s) found.";
+            Status.Text = cameras.Length == 0
+                ? "No cameras found. Check the USB cable or network connection, then select Refresh."
+                : $"{cameras.Length} camera(s) found. Select a camera to continue.";
         }
         catch (OperationCanceledException) when (operation.IsCancellationRequested) { }
         catch (Exception ex) { Status.Text = ex.Message; }

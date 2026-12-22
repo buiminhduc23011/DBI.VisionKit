@@ -145,8 +145,9 @@ public static class ToolBlockCatalog
     {
         PortDescriptor[] outputs = barcode
             ? [new("text", PortType.Text), new("format", PortType.Text),
-                new("location", PortType.Point, false), new("locationPx",PortType.Point,false,"px")]
-            : [new("text", PortType.Text), new("confidence", PortType.Number)];
+                new("location", PortType.Point, false), new("locationPx",PortType.Point,false,"px"),
+                new("boxes", PortType.Contours, false)]
+            : [new("text", PortType.Text), new("confidence", PortType.Number), new("boxes", PortType.Contours, false)];
         registry.Register(new(id, "1", [new("frame", PortType.Frame)], outputs),
             () => new Reader(factory(), barcode));
     }
@@ -190,6 +191,17 @@ public static class ToolBlockCatalog
             {
                 ["text"] = (barcode ? result.BarcodeValue : result.Text) ?? throw new InvalidDataException("Missing read result.")
             };
+            // A regular crop already returns coordinates in the input image. For a
+            // fixture crop map all four corners back, preserving rotation and scale.
+            OpenCvSharp.Point ToFrame(int x, int y)
+            {
+                if (image == null) return new(x,y);
+                var point = frame.FixtureToFrame.ToFrame(new(roi.X + x,roi.Y + y));
+                return new((int)Math.Round(point.X),(int)Math.Round(point.Y));
+            }
+            OpenCvSharp.Point[] Corners(OpenCvSharp.Rect box) =>
+                [ToFrame(box.Left,box.Top), ToFrame(box.Right,box.Top),
+                 ToFrame(box.Right,box.Bottom), ToFrame(box.Left,box.Bottom)];
             if (barcode)
             {
                 outputs["format"] = result.BarcodeFormat ?? throw new InvalidDataException("Missing barcode format.");
@@ -197,13 +209,18 @@ public static class ToolBlockCatalog
                 {
                     var x = bounds.X + bounds.Width / 2;
                     var y = bounds.Y + bounds.Height / 2;
-                    var point = crop == null ? new OpenCvSharp.Point2d(x,y) : frame.FixtureToFrame.ToFrame(new(roi.X + x,roi.Y + y));
-                    var location = new OpenCvSharp.Point((int)Math.Round(point.X),(int)Math.Round(point.Y));
+                    var location = ToFrame(x,y);
                     outputs["location"] = location;
                     outputs["locationPx"] = location;
+                    // Some 1-D readers only supply the two ends of the scan line.
+                    outputs["boxes"] = new[] { Corners(bounds) };
                 }
             }
-            else outputs["confidence"] = result.MatchScore;
+            else
+            {
+                outputs["confidence"] = result.MatchScore;
+                outputs["boxes"] = result.WordBounds.Select(Corners).ToArray();
+            }
             return outputs;
         }
 

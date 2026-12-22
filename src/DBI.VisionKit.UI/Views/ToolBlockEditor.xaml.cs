@@ -12,6 +12,7 @@ using OpenCvSharp.WpfExtensions;
 using Rect = OpenCvSharp.Rect;
 using Window = System.Windows.Window;
 using Media = System.Windows.Media;
+using BitmapSource = System.Windows.Media.Imaging.BitmapSource;
 using Frame = DBI.VisionKit.Core.Frame;
 
 namespace DBI.VisionKit.UI.Views;
@@ -26,6 +27,7 @@ public partial class ToolBlockEditor : UserControl
         if (!drawingRegion) return;
         drawingSearchRegion = true;
         Status.Text = "Drag the locator search region on the image. Press Escape to cancel.";
+        RefreshBoxGuide();
     }
 
     internal void TeachSearchRegion(Rect box)
@@ -73,7 +75,12 @@ public partial class ToolBlockEditor : UserControl
     private readonly Dictionary<string,(BlobImage Filtered,BlobImage Unfiltered)> blobImages = new();
     private readonly Dictionary<string,BlobDisplay> blobResults = new();
 
-    private void BlobGraphicsChanged(object sender,RoutedEventArgs e) => DrawBlobGraphics();
+    private void BlobGraphicsChanged(object sender,RoutedEventArgs e)
+    {
+        DrawBlobGraphics();
+        RefreshBoxGuide();
+        UpdateInspectionReport();
+    }
 
     private void DrawBlobGraphics()
     {
@@ -86,7 +93,7 @@ public partial class ToolBlockEditor : UserControl
         if (boxes == null && centers == null && principal == null) return;
         foreach (var row in rows)
         {
-            if (boxes != null && row.Contour.Length > 0)
+            if (boxes != null && row.Included && row.ConnectivityLabel == BlobConnectivityLabel.Blob && row.Contour.Length > 0)
             {
                 var bounds = Cv2.BoundingRect(row.Contour);
                 boxes.Children.Add(new Media.RectangleGeometry(new System.Windows.Rect(bounds.X,bounds.Y,bounds.Width,bounds.Height)));
@@ -204,13 +211,34 @@ public partial class ToolBlockEditor : UserControl
 
     private void DrawRunRegion(RecipeNode? node)
     {
+        DrawRunGraphics(node);
+        RefreshBoxGuide();
+        UpdateInspectionReport();
+    }
+
+    private void DrawRunGraphics(RecipeNode? node)
+    {
+        bool showTrueColor = Steps.SelectedItem is RecipeNode { TypeId: "dbi.image.colorrange" or "dbi.ocr" };
+        Outline.Fill = showTrueColor ? null : AreaTint;
+        RoiEditFrame.Fill = showTrueColor ? null : EditTint;
         var display = node == null ? null : histograms.GetValueOrDefault(node.Id);
         HistogramData.ItemsSource = display?.Bins;
         if (display != null) DrawHistogram(display);
         HistogramTab.Visibility = HistogramData.ItemsSource == null ? Visibility.Collapsed : Visibility.Visible;
         var record = ResolvePreview(ImageRecords.SelectedItem as ImageRecord,node);
+        if (node?.TypeId == "dbi.image.colorrange" && ReferenceEquals(node, Steps.SelectedItem)) RestoreColorBox(node);
         UpdateRoiEditor(node,record);
         var displayedNode = record == InputImage ? null : record?.Node ?? node;
+        // A decision has no pixels of its own. Show the measurement that fed it.
+        if (record == SelectedStep && node?.TypeId is "dbi.compare.text" or "dbi.tolerance.number" or "dbi.tolerance.px" or "dbi.tolerance.part" or "dbi.tolerance.mm")
+        {
+            var producer = recipe.Links.FirstOrDefault(link => link.ToNode == node.Id)?.FromNode;
+            if (producer != null && runNodes.TryGetValue(producer,out var measured))
+            {
+                displayedNode = measured;
+                record = new ImageRecord($"LastRun.{producer}.InputImage",measured);
+            }
+        }
         var profile = displayedNode == null ? null : caliperProfiles.GetValueOrDefault(displayedNode.Id);
         CaliperProfileTab.Visibility = profile == null ? Visibility.Collapsed : Visibility.Visible;
         if (profile != null) CaliperProfileGraph.Draw(profile,CaliperProfileCurve,CaliperResponseCurve,CaliperFirstMarker,CaliperSecondMarker,CaliperCandidates,CaliperProfileSummary,CaliperPeakTable,CaliperPatternTable);
@@ -258,7 +286,7 @@ public partial class ToolBlockEditor : UserControl
         else if ((record == InputImage || node?.TypeId == "dbi.frame") && imageLink?.Fixture == true && imagePath != null)
             fixture = sourcePose;
         if (node?.TypeId is "dbi.blob.point" or "dbi.distance.fixture" or "dbi.pose.point" && runPointPoses.TryGetValue(node.Id,out var selectionPose)) fixture = selectionPose;
-        ShowFixtureAxes(fixture);
+        ShowFixtureAxes(FocusedInspection && fixture == default(Pose2D) ? null : fixture);
         var calibration = node == null ? null : runCalibrations.GetValueOrDefault(node.Id);
         if (record?.Mask is {} selectedMask && RecordImageLayer.Source is System.Windows.Media.Imaging.BitmapSource maskPixels)
             ImageViewer.SetSampleImage(maskPixels,new Int32Rect(selectedMask.Bounds.X,selectedMask.Bounds.Y,maskPixels.PixelWidth,maskPixels.PixelHeight),
@@ -272,6 +300,11 @@ public partial class ToolBlockEditor : UserControl
         if (Diagnostics.SelectedItem is TabItem { Visibility: Visibility.Collapsed }) LastRunTab.IsSelected = true;
         RefreshSelectedContour();
         BlobContours.Data = node == null ? null : blobContours.GetValueOrDefault(node.Id);
+        var detection = node == null ? null : detectionBoxes.GetValueOrDefault(node.Id);
+        ChangedCells.Data = node?.TypeId == "dbi.appearance" ? detection : null;
+        DetectionBoxes.Data = node?.TypeId == "dbi.appearance" ? null : detection;
+        Outline.Stroke = Media.Brushes.DeepSkyBlue;
+        EdgeMarkers.Data = null;
         CalibrationMarks.Visibility = record == null || record == SelectedStep ? Visibility.Visible : Visibility.Collapsed;
         Outline.Visibility = EdgePair.Visibility = PolygonOutline.Visibility = SearchRegionOutline.Visibility = SelectedPoint.Visibility = Visibility.Collapsed;
         if (node != null && runPoints.TryGetValue(node.Id,out var selectedPoint))
@@ -328,7 +361,12 @@ public partial class ToolBlockEditor : UserControl
         }
         if (node == null) return;
         if (runRegions.TryGetValue(node.Id,out var region))
+        {
             PoseOverlay.Place(Outline,region.Origin,region.Size.Width,region.Size.Height,region.Angle,region.Scale);
+            if (node.TypeId == "dbi.locate") Outline.Stroke = DetectionBoxes.Stroke;
+        }
+        else if (referenceBox is { } reference && reference.Node == node.Id && ReferenceEquals(reference.Source,Preview.Source))
+            ShowOutline(reference.Box);
         else if (node.TypeId is "dbi.caliper.center" or "dbi.caliper.edge" && Preview.Source != null)
         {
             try
@@ -356,6 +394,7 @@ public partial class ToolBlockEditor : UserControl
         EdgePair.X2 = pair.Last.X + 0.5;
         EdgePair.Y2 = pair.Last.Y + 0.5;
         EdgePair.Visibility = Visibility.Visible;
+        PositionEdgeMarkers(ImageViewer.Scale);
     }
 
     private void ShowFixtureAxes(Pose2D? fixture)
@@ -439,8 +478,9 @@ public partial class ToolBlockEditor : UserControl
         foreach (var window in resultWindows.Values.ToArray()) window.Close();
     }
 
-    private void InvalidateRecords(bool clearSet = true, bool preserveFixtureTeaching = false, bool preserveImageTeaching = false, bool preservePoseTeaching = false)
+    private void InvalidateRecords(bool clearSet = true, bool preserveFixtureTeaching = false, bool preserveImageTeaching = false, bool preservePoseTeaching = false, bool keepRegion = false)
     {
+        inspectionProblem = null;
         fixtureImages.Clear();
         inputImages.Clear();
         if (!preserveFixtureTeaching) fixtureTeachingPoses.Clear();
@@ -459,6 +499,8 @@ public partial class ToolBlockEditor : UserControl
         RefreshBlockInputBinding();
         foreach (var window in resultWindows.Values) window.Display(null);
         runRegions.Clear();
+        runNodes.Clear();
+        detectionBoxes.Clear();
         runEdges.Clear();
         runPoints.Clear();
         runPointPoses.Clear();
@@ -468,7 +510,7 @@ public partial class ToolBlockEditor : UserControl
         blobImages.Clear();
         blobResults.Clear();
         SetImageRecords([]);
-        DrawRunRegion(null);
+        DrawRunRegion(keepRegion ? Steps.SelectedItem as RecipeNode : null);
         Status.Text = "";
         ResultsInvalidated?.Invoke();
     }
@@ -588,7 +630,10 @@ public partial class ToolBlockEditor : UserControl
             Action? handler = null;
             handler = () =>
             {
-                if (target.TryGetTarget(out var editor)) editor.InvalidateRecords();
+                if (target.TryGetTarget(out var editor))
+                {
+                    if (!editor.awaitingWorkspaceFrame) editor.InvalidateRecords();
+                }
                 else producer.ResultsInvalidated -= handler;
             };
             numberSourceHandlers.Add(producer,handler);
@@ -623,7 +668,7 @@ public partial class ToolBlockEditor : UserControl
             if (!numberLinks.TryGetValue(node.Id,out var connection)) continue;
             var (producer,link) = connection;
             var output = producer.NumberOutputs.FirstOrDefault(o => o.Name == link.Output);
-            if (output == null || !producer.numberValues.TryGetValue((output.FromNode,output.FromPort),out var value))
+            if (producer.awaitingWorkspaceFrame || output == null || !producer.numberValues.TryGetValue((output.FromNode,output.FromPort),out var value))
                 throw new InvalidDataException($"{node.Id}: ToolBlock {link.BlockIndex + 1}.{link.Output} has no numeric result.");
             inputs.Add(node.Id,value);
         }
@@ -674,7 +719,7 @@ public partial class ToolBlockEditor : UserControl
             if (!textLinks.TryGetValue(node.Id,out var connection)) continue;
             var (producer,link) = connection;
             var output = producer.TextOutputs.FirstOrDefault(o => o.Name == link.Output);
-            if (output == null || !producer.textValues.TryGetValue((output.FromNode,output.FromPort),out var value))
+            if (producer.awaitingWorkspaceFrame || output == null || !producer.textValues.TryGetValue((output.FromNode,output.FromPort),out var value))
                 throw new InvalidDataException($"{node.Id}: ToolBlock {link.BlockIndex + 1}.{link.Output} has no text result.");
             inputs.Add(node.Id,value);
         }
@@ -704,7 +749,7 @@ public partial class ToolBlockEditor : UserControl
             if (!poseLinks.TryGetValue(node.Id,out var connection)) continue;
             var (producer,link) = connection;
             var output = producer.PoseOutputs.FirstOrDefault(o => o.Name == link.Output);
-            if (output == null || !producer.poseValues.TryGetValue((output.FromNode,output.FromPort),out var value))
+            if (producer.awaitingWorkspaceFrame || output == null || !producer.poseValues.TryGetValue((output.FromNode,output.FromPort),out var value))
                 throw new InvalidDataException($"{node.Id}: ToolBlock {link.BlockIndex + 1}.{link.Output} has no pose result.");
             inputs.Add(node.Id,value);
         }
@@ -789,6 +834,7 @@ public partial class ToolBlockEditor : UserControl
                 producer.ResultsInvalidated -= invalidated;
                 return;
             }
+            if (editor.awaitingWorkspaceFrame) return;
             editor.imageResults.Clear();
             editor.Try(() => editor.DisplayFrame(0));
         };
@@ -859,8 +905,11 @@ public partial class ToolBlockEditor : UserControl
 
     private string LinkLabel => imageLink!.Label;
 
-    private Mat ReadLinkedImage()
+    private Mat ReadLinkedImage(out Pose2D pose)
     {
+        pose = default;
+        if (imageProducer?.awaitingWorkspaceFrame == true)
+            throw new InvalidDataException($"Run {LinkLabel} before using its output.");
         if (imageProducer == null || !imageProducer.recipe.Nodes.Any(node => node.Id == imageLink!.Node &&
             node.TypeId == (imageLink.ToolType ?? (imageLink.Fixture ? "dbi.fixture" : "dbi.blob"))))
             throw new InvalidDataException($"The source tool for {LinkLabel} is unavailable. Choose another block output.");
@@ -868,7 +917,7 @@ public partial class ToolBlockEditor : UserControl
         {
             if (!imageProducer!.fixtureImages.TryGetValue(imageLink.Node,out var image))
                 throw new InvalidDataException($"Run {LinkLabel} before using its output.");
-            sourcePose = image.Pose;
+            pose = image.Pose;
             return ImageViewport.ToPixelMat(image.Pixels);
         }
         if (imageProducer?.Preview.Source is not System.Windows.Media.Imaging.BitmapSource preview ||
@@ -907,13 +956,18 @@ public partial class ToolBlockEditor : UserControl
         {
             if (change.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Reset)
             {
+                ImageStrip.ClearOutcomes();
                 foreach (var key in counts.Keys) counts[key] = 0;
                 FilterAll.IsChecked = true;
             }
             if (change.OldItems != null)
                 foreach (ImageRun row in change.OldItems) counts[row.Outcome]--;
             if (change.NewItems != null)
-                foreach (ImageRun row in change.NewItems) counts[row.Outcome]++;
+                foreach (ImageRun row in change.NewItems)
+                {
+                    counts[row.Outcome]++;
+                    ImageStrip.SetOutcome(row.Index,row.Outcome);
+                }
             UpdateSummary();
         };
         UpdateSummary();
@@ -927,22 +981,32 @@ public partial class ToolBlockEditor : UserControl
         InitializeComponent();
         var staging = (System.Windows.Controls.Panel)Surface.Parent;
         staging.Children.Remove(Surface);
-        staging.Children.Remove(ImageRecords);
-        ImageViewer.RecordHost.Content = ImageRecords;
+        staging.Children.Remove(RecordSelector);
+        ImageViewer.RecordHost.Content = RecordSelector;
         ImageViewer.ImageSurface = Surface;
-        ImageViewer.ScaleChanged += () => { if (roiDrag == null && editableRoi is {} box) DrawRoiOverlay(box); };
+        ImageViewer.ScaleChanged += UpdateOverlayScale;
+        UpdateOverlayScale();
         ImageViewer.GraphicsCaptureStarting += () =>
         {
             roiChromeWasVisible = RoiEditFrame.Visibility == Visibility.Visible || RoiEditHandles.Visibility == Visibility.Visible;
             if (roiChromeWasVisible) RoiEditFrame.Visibility = RoiEditHandles.Visibility = Visibility.Collapsed;
+            ResizeHint.Visibility = Visibility.Collapsed;
+            ScaleOverlays(1);
         };
         ImageViewer.GraphicsCaptureCompleted += () =>
         {
-            if (!roiChromeWasVisible) return;
+            ScaleOverlays(ImageViewer.Scale);
+            if (roiChromeWasVisible && editableRoi is {} box) DrawRoiOverlay(box);
+            ResizeHint.Visibility = ShowResizeHint ? Visibility.Visible : Visibility.Collapsed;
             roiChromeWasVisible = false;
-            if (editableRoi is {} box) DrawRoiOverlay(box);
         };
         SourceSet.ItemsSource = imageSets;
+        ImageStrip.FrameSelected += SelectLocalFrame;
+        EditorDock.IsEnabledChanged += (_,_) =>
+        {
+            RoiEditHandles.Visibility = EditorDock.IsEnabled ? RoiEditFrame.Visibility : Visibility.Collapsed;
+            RefreshBoxGuide();
+        };
         InitializeImageReview();
         Unloaded += (_, _) => { CancelElectricRun(); repeating?.Cancel(); CloseResultWindows(); };
         Palette.ItemsSource = new PaletteEntry[] {
@@ -979,6 +1043,7 @@ public partial class ToolBlockEditor : UserControl
 
     private void Refresh(RecipeNode? selected)
     {
+        referenceBox = null;
         ClearCalibrationPreview();
         InvalidateRecords();
         QuickList.ItemsSource = Steps.ItemsSource = recipe.Nodes.ToArray();
@@ -987,6 +1052,7 @@ public partial class ToolBlockEditor : UserControl
         OutputSource.ItemsSource = ports;
         OutputSource.SelectedItem = ports.FirstOrDefault(port => port == previousPort) ?? ports.FirstOrDefault();
         Steps.SelectedItem = selected;
+        GuidedSetup.Visibility = IsSingleInspection && !FocusedInspection ? Visibility.Visible : Visibility.Collapsed;
         UpdateMoveButtons(selected);
         Status.Text = "";
     }
@@ -1158,7 +1224,7 @@ public partial class ToolBlockEditor : UserControl
             "dbi.image.colorrange" => new ColorRangeSettings(),
             "dbi.blob.point" => new BlobPointSettings(),
             "dbi.tolerance.px" or "dbi.tolerance.part" => new Limits(18,22),
-            "dbi.ocr" => new { Language = "eng" },
+            "dbi.ocr" => new { Language = "vie+eng", EnhanceText = true },
             "dbi.histogram" or "dbi.barcode" => new { UseRoi = false },
             "dbi.appearance" => new { UseRoi = false, NoiseMargin = 15, DefectCells = 8 },
             "dbi.blob" => new { ThresholdValue = 127, MinArea = 100, MaxArea = 100000 },
@@ -1486,6 +1552,7 @@ public partial class ToolBlockEditor : UserControl
 
     private void StepSelected(object sender, SelectionChangedEventArgs e)
     {
+        beforeObjectPick = null;
         QuickList.SelectedItem = Steps.SelectedItem;
         ResetPreviewMode();
         CancelElectricRun();
@@ -1497,7 +1564,7 @@ public partial class ToolBlockEditor : UserControl
         {
             InputControls.Children.Clear();
             var node = Steps.SelectedItem as RecipeNode;
-            if (FocusedInspection && (!IsSingleInspection || node != null && node != recipe.Nodes[^1])) ShowSequence();
+            if (FocusedInspection && (!IsSingleInspection || node != null && node != InspectionNode)) ShowSequence();
             if (shortArea && node != null)
                 InputsPanel.IsExpanded = Describe(node).Inputs.Any(port => !recipe.Links.Any(link => link.ToNode == node.Id && link.ToPort == port.Id));
             RefreshBlockInputBinding();
@@ -1507,7 +1574,7 @@ public partial class ToolBlockEditor : UserControl
             AutoTuneButton.Visibility = node?.TypeId is "dbi.appearance" or "dbi.blob" or "dbi.locate" or "dbi.caliper.center"
                 ? Visibility.Visible : Visibility.Collapsed;
             StepName.IsEnabled = RenameTool.IsEnabled = CopyTool.IsEnabled = RemoveTool.IsEnabled = node != null;
-            ToolSettingsActions.Visibility = node == null || node.TypeId is "dbi.frame" or "dbi.distance.calibrated" or "dbi.distance.pixel" or "dbi.distance.fixture" ? Visibility.Collapsed : Visibility.Visible;
+            ToolSettingsActions.Visibility = FocusedInspection || node == null || node.TypeId is "dbi.frame" or "dbi.distance.calibrated" or "dbi.distance.pixel" or "dbi.distance.fixture" ? Visibility.Collapsed : Visibility.Visible;
             UpdateMoveButtons(node);
             var label = Palette.Items.OfType<PaletteEntry>().FirstOrDefault(item => item.TypeId == node?.TypeId)?.Label;
             ToolName.Text = node == null ? "Select a tool" : $"{label ?? node.TypeId}   /   {node.Id}";
@@ -1515,6 +1582,7 @@ public partial class ToolBlockEditor : UserControl
             var task = InspectionTasks.FirstOrDefault(t => t.TypeId == node?.TypeId);
             SetupHint.Text = task?.Hint;
             SetupHint.Visibility = task == null ? Visibility.Collapsed : Visibility.Visible;
+            HintPanel.Visibility = FocusedInspection ? Visibility.Collapsed : SetupHint.Visibility;
             SetupScroll.ScrollToTop();
             InputSummary.Text = node?.TypeId == "dbi.frame" ? "Select the image source in the block toolbar." : "No input ports";
             InputSummary.Visibility = node == null || !Describe(node).Inputs.Any() ? Visibility.Visible : Visibility.Collapsed;
@@ -1556,6 +1624,8 @@ public partial class ToolBlockEditor : UserControl
     {
         if (!rendering && Steps.SelectedItem is RecipeNode node)
         {
+            beforeObjectPick = null;
+            if (referenceBox?.Node == node.Id && node.TypeId != "dbi.image.colorrange") referenceBox = null;
             InvalidateRecords(preserveFixtureTeaching: node.TypeId is "dbi.appearance" or "dbi.ocr" or "dbi.barcode",
                 preserveImageTeaching: node.TypeId is "dbi.appearance" or "dbi.image.colorrange" or "dbi.locate" or "dbi.histogram" or "dbi.blob" or "dbi.ocr" or "dbi.barcode" or "dbi.caliper.center" or "dbi.caliper.edge" or "dbi.pose.point",
                 preservePoseTeaching: node.TypeId is "dbi.caliper.center" or "dbi.caliper.edge" or "dbi.pose.point");
@@ -1563,7 +1633,7 @@ public partial class ToolBlockEditor : UserControl
             drafts[node.Id] = Settings.Text;
             UpdateRestoreButton();
             if (!writingFields) BuildFields(node);
-            if (node.TypeId is "dbi.appearance" or "dbi.locate" or "dbi.caliper.center" or "dbi.caliper.edge" or "dbi.blob" or "dbi.histogram" or "dbi.ocr" or "dbi.barcode")
+            if (node.TypeId is "dbi.appearance" or "dbi.locate" or "dbi.caliper.center" or "dbi.caliper.edge" or "dbi.blob" or "dbi.histogram" or "dbi.ocr" or "dbi.barcode" or "dbi.image.colorrange")
                 DrawRunRegion(node);
             Status.Text = "";
             ScheduleElectricRun();
@@ -1622,10 +1692,13 @@ public partial class ToolBlockEditor : UserControl
             ClearImageSource();
             InvalidateRecords();
         }
+        UpdateImageStrip();
+        UpdateInspectionReport();
     }
 
     private void ClearImageSource()
     {
+        resizeExample = null;
         CancelElectricRun();
         imagePath = null;
         nativeGray16 = null;
@@ -1650,15 +1723,24 @@ public partial class ToolBlockEditor : UserControl
         Try(() => DisplayFrame(0));
     }
 
-    private void PreviousClick(object sender, RoutedEventArgs e) => Try(() => DisplayFrame(frameIndex - 1));
+    private void PreviousClick(object sender, RoutedEventArgs e) => SelectLocalFrame(frameIndex - 1);
     private sealed record FrameChoice(string Name,string Path);
 
     private void FramePicked(object sender,SelectionChangedEventArgs e)
     {
         if (FramePicker.SelectedIndex >= 0 && FramePicker.SelectedIndex != frameIndex && SourceSet.SelectedItem is ImageSet)
-            Try(() => DisplayFrame(FramePicker.SelectedIndex));
+            SelectLocalFrame(FramePicker.SelectedIndex);
     }
-    private void NextClick(object sender, RoutedEventArgs e) => Try(() => DisplayFrame(frameIndex + 1));
+    private void NextClick(object sender, RoutedEventArgs e) => SelectLocalFrame(frameIndex + 1);
+
+    private async void SelectLocalFrame(int index)
+    {
+        // Recalculate a reviewed file using its current pixels. Never replay a camera or a linked block.
+        bool replay = FocusedInspection && EditorDock.IsEnabled && imageLink == null &&
+            SourceSet.SelectedItem is ImageSet { Camera: null } && imageResults.Any(row => row.Index == index);
+        Try(() => DisplayFrame(index));
+        if (replay && imagePath != null) await StartPlayback(Playback.Once);
+    }
 
     private void ReviewImage(object sender, MouseButtonEventArgs e) => ReviewSelectedImage();
 
@@ -1672,15 +1754,61 @@ public partial class ToolBlockEditor : UserControl
     private void ReviewSelectedImage()
     {
         if (SetResults.SelectedItem is not ImageRun row || imageLink == null && SourceSet.SelectedItem == null) return;
-        if (SourceSet.SelectedItem is not ImageSet { Camera: not null }) Try(() => DisplayFrame(row.Index));
+        if (SourceSet.SelectedItem is not ImageSet { Camera: not null }) SelectLocalFrame(row.Index);
         ImageTab.IsSelected = true;
     }
 
-    private void DisplayFrame(int index, bool cancelElectric = true, System.Windows.Media.Imaging.BitmapSource? captured = null)
+    // Decoding is independent of presentation. Publish the pixels and their overlays
+    // together, after processing, so the viewer never paints intermediate frames.
+    private sealed record FrameImage(BitmapSource Preview, BitmapSource? Original, Pose2D Pose)
     {
-        if (cancelElectric) CancelElectricRun();
+        public BitmapSource ProcessingPixels(bool preserveGray) =>
+            Original != null && (preserveGray || Original.Format.BitsPerPixel is 16 or 48) ? Original : Preview;
+    }
+
+    private FrameImage ReadFrame(string path, BitmapSource? captured)
+    {
+        if (captured?.Format == Media.PixelFormats.Rgb24)
+            captured = new System.Windows.Media.Imaging.FormatConvertedBitmap(captured,Media.PixelFormats.Bgr24,null,0);
+        Pose2D pose = default;
+        using var image = captured != null ? ImageViewport.ToPixelMat(captured) : imageLink == null ?
+            Cv2.ImRead(path,ImreadModes.AnyColor | ImreadModes.AnyDepth) : ReadLinkedImage(out pose);
+        if (image.Empty()) throw new InvalidDataException($"Cannot read image: {path}");
+        if (image.Type() == MatType.CV_16UC1 || image.Type() == MatType.CV_16UC3)
+        {
+            using var frame = Frame.CopyOf(image,path);
+            return new(frame.Pixels8.ToBitmapSource(),image.ToBitmapSource(),pose);
+        }
+        if (image.Type() == MatType.CV_8UC1)
+        {
+            using var color = image.CvtColor(ColorConversionCodes.GRAY2BGR);
+            return new(color.ToBitmapSource(),image.ToBitmapSource(),pose);
+        }
+        if (image.Type() == MatType.CV_8UC3) return new(image.ToBitmapSource(),null,pose);
+        using var fallback = Cv2.ImRead(path);
+        if (fallback.Empty()) throw new InvalidDataException($"Cannot read image: {path}");
+        return new(fallback.ToBitmapSource(),null,pose);
+    }
+
+    private void DisplayFrame(int index)
+    {
+        CancelElectricRun();
         var source = SourceSet.SelectedItem as ImageSet;
         IReadOnlyList<string> files = imageLink != null ? [LinkLabel] : source!.Camera == null ? source.Files : [source.Name];
+        var captured = source?.CameraPreview;
+        FrameImage? image = null;
+        try
+        {
+            if (source?.Camera == null || captured != null) image = ReadFrame(files[index],captured);
+        }
+        finally { PresentFrame(index,files,image); }
+        PlaceInitialScan();
+        if (image == null) Status.Text = "Run to acquire a camera image.";
+        else ScheduleElectricRun();
+    }
+
+    private void PresentFrame(int index, IReadOnlyList<string> files, FrameImage? image)
+    {
         CalibratedPixels.Source = null;
         ImageTab.IsSelected = true;
         CalibratedTab.Visibility = Visibility.Collapsed;
@@ -1692,6 +1820,7 @@ public partial class ToolBlockEditor : UserControl
             FramePicker.Visibility = files.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         }
         FramePicker.SelectedIndex = files.Count > 1 ? index : -1;
+        if (FocusedInspection && !shortArea) ImageStrip.ShowFrame(files,index);
         string path = files[index];
         CancelRegion();
         InvalidateRecords(false);
@@ -1706,48 +1835,19 @@ public partial class ToolBlockEditor : UserControl
         FrameLabel.ToolTip = path;
         PreviousFrame.IsEnabled = index > 0;
         NextFrame.IsEnabled = index + 1 < files.Count;
-        if (source?.Camera != null)
-        {
-            captured ??= source.CameraPreview;
-            if (captured == null)
-            {
-                Status.Text = "Run to acquire a camera image.";
-                return;
-            }
-            if (captured.Format == Media.PixelFormats.Rgb24)
-                captured = new System.Windows.Media.Imaging.FormatConvertedBitmap(captured,Media.PixelFormats.Bgr24,null,0);
-        }
-        using var image = captured != null ? ImageViewport.ToPixelMat(captured) : imageLink == null ? Cv2.ImRead(path, ImreadModes.AnyColor | ImreadModes.AnyDepth) : ReadLinkedImage();
-        if (image.Empty()) throw new InvalidDataException($"Cannot read image: {path}");
-        if (image.Type() == MatType.CV_16UC1 || image.Type() == MatType.CV_16UC3)
-        {
-            nativeGray16 = image.ToBitmapSource();
-            using var frame = Frame.CopyOf(image,path);
-            Preview.Source = frame.Pixels8.ToBitmapSource();
-        }
-        else if (image.Type() == MatType.CV_8UC1)
-        {
-            sourceGray8 = image.ToBitmapSource();
-            using var color = image.CvtColor(ColorConversionCodes.GRAY2BGR);
-            Preview.Source = color.ToBitmapSource();
-        }
-        else if (image.Type() == MatType.CV_8UC3)
-            Preview.Source = image.ToBitmapSource();
-        else
-        {
-            using var color = Cv2.ImRead(path);
-            Preview.Source = color.ToBitmapSource();
-        }
-        Surface.Width = Preview.Width = image.Width;
-        Surface.Height = Preview.Height = image.Height;
+        if (image == null) return;
+        if (image.Original?.Format == Media.PixelFormats.Gray8) sourceGray8 = image.Original;
+        else nativeGray16 = image.Original;
+        sourcePose = image.Pose;
+        Preview.Source = image.Preview;
+        Surface.Width = Preview.Width = image.Preview.PixelWidth;
+        Surface.Height = Preview.Height = image.Preview.PixelHeight;
         imagePath = path;
         DrawRunRegion(Steps.SelectedItem as RecipeNode);
-        if (cancelElectric) ScheduleElectricRun();
     }
-
     private void Try(Action action)
     {
-        try { action(); } catch (Exception ex) { Status.Text = ex.Message; }
+        try { action(); } catch (Exception ex) { InspectionError(ex.Message); }
     }
 
     private async Task Busy(Func<Task> action)
@@ -1820,6 +1920,8 @@ public partial class ToolBlockEditor : UserControl
         CancelElectricRun();
         if (ElectricMode.IsChecked != true || !EditorDock.IsEnabled || imagePath == null ||
             Steps.SelectedItem is not RecipeNode node) return;
+        if (FocusedInspection && (NeedsColorImage || WaitingForObject ||
+            node.TypeId == "dbi.locate" && !recipe.Assets.ContainsKey(node.Id + "/template.png"))) return;
         using var request = new CancellationTokenSource();
         electricRun = request;
         try
@@ -1829,14 +1931,14 @@ public partial class ToolBlockEditor : UserControl
             try
             {
                 request.Token.ThrowIfCancellationRequested();
-                await RunFrames(Playback.Once,request.Token,node.Id);
+                await RunFrames(Playback.Once,request.Token,FocusedInspection ? null : node.Id);
             }
             finally { electricSlot.Release(); }
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { }
         catch (Exception ex)
         {
-            if (!request.IsCancellationRequested) Status.Text = ex.Message;
+            if (!request.IsCancellationRequested) InspectionError(ex.Message);
         }
         finally
         {
@@ -1853,7 +1955,11 @@ public partial class ToolBlockEditor : UserControl
         ? RunFrames(Playback.Once,CancellationToken.None,node.Id)
         : throw new InvalidOperationException("Select a tool to run.");
 
-    private async void RunOnce(object sender, RoutedEventArgs e) => await StartPlayback(Playback.Once);
+    private async void RunOnce(object sender, RoutedEventArgs e)
+    {
+        if (sender == RunInspection && needsColorSample) StartRegion(sender, e);
+        else await StartPlayback(Playback.Once);
+    }
 
     private CancellationTokenSource? repeating;
     internal event Action? PlaybackChanged;
@@ -1875,9 +1981,11 @@ public partial class ToolBlockEditor : UserControl
     private async void RunSetClick(object sender, RoutedEventArgs e) => await StartPlayback(Playback.Set);
     private async void RepeatClick(object sender, RoutedEventArgs e) => await StartPlayback(Playback.Continuous);
 
-    private async Task StartPlayback(Playback playback,string? targetId = null)
+    private async Task StartPlayback(Playback playback,string? targetId = null,System.Windows.Point? pick = null,
+        bool useCurrentFrame = false, Rect? sampleBox = null)
     {
         if (repeating != null) return;
+        if (playback != Playback.Once) ShowLiveResults();
         using var stop = new CancellationTokenSource();
         repeating = stop;
         PlaybackChanged?.Invoke();
@@ -1886,10 +1994,12 @@ public partial class ToolBlockEditor : UserControl
         EditorDock.IsEnabled = false;
         try
         {
-            await RunFrames(playback,stop.Token,targetId);
+            if (pick != null) await SuggestBlobSettings(pick.Value,stop.Token);
+            if (sampleBox != null) await TeachObjectSample(sampleBox.Value,stop.Token);
+            await RunFrames(playback,stop.Token,targetId,useCurrentFrame:useCurrentFrame);
             if (stop.IsCancellationRequested) Status.Text = "Stopped";
         }
-        catch (Exception ex) { Status.Text = stop.IsCancellationRequested ? "Stopped" : ex.Message; }
+        catch (Exception ex) { if (stop.IsCancellationRequested) Status.Text = "Stopped"; else InspectionError(ex.Message); }
         finally
         {
             StopButton.Visibility = Visibility.Collapsed;
@@ -1901,19 +2011,33 @@ public partial class ToolBlockEditor : UserControl
 
     internal Task RunBlock() => RunFrames(Playback.Once,CancellationToken.None);
 
+    // Downstream blocks must wait for this cycle's outputs even while the viewer
+    // still shows the last completed frame.
+    private bool awaitingWorkspaceFrame;
+
     internal void PrepareWorkspaceCycle()
     {
         CancelElectricRun();
-        InvalidateRecords();
+        awaitingWorkspaceFrame = true;
+    }
+
+    internal void FinishWorkspaceFrame(bool discard = false)
+    {
+        if (!awaitingWorkspaceFrame) return;
+        awaitingWorkspaceFrame = false;
+        if (discard) InvalidateRecords(keepRegion: true);
     }
 
     internal Task<GraphRunStatus> RunWorkspaceFrame(CancellationToken token,bool refreshSource = false,WorkspaceFrameCache? frameCache = null,WorkspaceImageSequence? sequence = null)
         => RunFrames(Playback.Once,token,refreshSource: refreshSource,frameCache: frameCache,sequence: sequence);
 
-    private async Task<GraphRunStatus> RunFrames(Playback playback, CancellationToken token,string? targetId = null,bool refreshSource = false,WorkspaceFrameCache? frameCache = null,WorkspaceImageSequence? sequence = null)
+    private async Task<GraphRunStatus> RunFrames(Playback playback, CancellationToken token,string? targetId = null,bool refreshSource = false,WorkspaceFrameCache? frameCache = null,WorkspaceImageSequence? sequence = null,bool useCurrentFrame = false)
     {
         if (electricRun?.Token != token) CancelElectricRun();
         var block = Snapshot(targetId);
+        // A standalone color check must reject monochrome input. Keep the
+        // existing BGR8 contract for image chains that process an 8-bit preview.
+        bool preserveGray = InspectionNode?.TypeId == "dbi.image.colorrange";
         bool hasImage = imageLink != null || SourceSet.SelectedItem is ImageSet;
         if (!hasImage && block.Nodes.Any(n => n.TypeId == "dbi.frame" &&
             (!block.Nodes.Any(step => step.TypeId is "dbi.input.number" or "dbi.input.text" or "dbi.input.pose") || block.Links.Any(l => l.FromNode == n.Id) ||
@@ -1929,7 +2053,7 @@ public partial class ToolBlockEditor : UserControl
             return template.Size();
         });
         var preferredRecord = targetId == null ? (ImageRecords.SelectedItem as ImageRecord)?.Label : SelectedStep.Label;
-        InvalidateRecords(playback != Playback.Once);
+        if (playback != Playback.Once) imageResults.Clear();
         int runs = 0;
         var status = GraphRunStatus.Completed;
         int index = playback == Playback.Set ? 0 : frameIndex;
@@ -1937,38 +2061,31 @@ public partial class ToolBlockEditor : UserControl
         Status.Text = "Running...";
         do
         {
+            FrameImage? pending = null;
             try
             {
-                if (liveSource?.Camera is {} live && !(electricRun?.Token == token && imagePath != null))
+                if (liveSource?.Camera is {} live && !((electricRun?.Token == token || useCurrentFrame) && imagePath != null))
                 {
                     var image = frameCache == null ? await AcquireCamera(live,token)
                         : await frameCache.Get(liveSource,token);
                     if (token.IsCancellationRequested || SourceSet.SelectedItem != liveSource) return GraphRunStatus.Cancelled;
-                    DisplayFrame(0,false,image);
+                    pending = ReadFrame(files[index],image);
                 }
                 else if (hasImage && frameCache != null && imageLink == null && liveSource?.Camera == null)
                 {
                     var image = await frameCache.GetFile(files[index],token);
-                    DisplayFrame(index,false,image);
+                    pending = ReadFrame(files[index],image);
                 }
-                else if (hasImage && (refreshSource || playback != Playback.Once || index != frameIndex || imagePath == null || imageLink != null)) DisplayFrame(index,false);
+                else if (hasImage && (refreshSource || playback != Playback.Once || index != frameIndex || imagePath == null || imageLink != null))
+                    pending = ReadFrame(files[index],null);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { return GraphRunStatus.Cancelled; }
             catch (Exception ex) when (ex is IOException or InvalidDataException or OpenCVException or DllNotFoundException)
             {
-                if (liveSource?.Camera != null)
-                {
-                    InvalidateRecords(false);
-                    liveSource.CameraPreview = null;
-                    imagePath = null;
-                    nativeGray16 = null;
-                    sourceGray8 = null;
-                    ClearPreviewPixels();
-                    ImageViewer.SetSampleImage(null);
-                    ClearCalibrationPreview();
-                }
+                PresentFrame(index,files,null);
+                if (liveSource?.Camera != null) liveSource.CameraPreview = null;
                 if (targetId == null) RecordImage(index,files[index],"Faulted",ex.Message,"Faulted");
-                Status.Text = ex.Message;
+                InspectionError(ex.Message);
                 status = GraphRunStatus.Faulted;
                 if (playback != Playback.Set) return status;
                 runs++;
@@ -1987,8 +2104,10 @@ public partial class ToolBlockEditor : UserControl
             }
             catch (InvalidDataException ex)
             {
+                if (pending != null) PresentFrame(index,files,pending);
+                else InvalidateRecords(false,keepRegion:true);
                 if (targetId == null) RecordImage(index,files[index],"Faulted",ex.Message,"Faulted");
-                Status.Text = ex.Message;
+                InspectionError(ex.Message);
                 status = GraphRunStatus.Faulted;
                 if (playback != Playback.Set) return status;
                 runs++;
@@ -1996,15 +2115,17 @@ public partial class ToolBlockEditor : UserControl
                 index++;
                 continue;
             }
-            using var pixels = hasImage ? ImageViewport.ToPixelMat(nativeGray16 ?? (System.Windows.Media.Imaging.BitmapSource)Preview.Source!) : null;
-            using var frame = pixels == null ? null : Frame.CopyOf(pixels,imagePath!,sourcePose);
+            using var pixels = hasImage ? ImageViewport.ToPixelMat(pending?.ProcessingPixels(preserveGray) ??
+                nativeGray16 ?? (preserveGray ? sourceGray8 : null) ?? (BitmapSource)Preview.Source!) : null;
+            using var frame = pixels == null ? null : Frame.CopyOf(pixels,files[index],pending?.Pose ?? sourcePose);
             using var result = await Task.Run(() => runtime.RunWithInputsAsync(block,inputs,texts,frame,token,poses));
-            if (token.IsCancellationRequested && targetId != null) return GraphRunStatus.Cancelled;
-            if (result.Status == GraphRunStatus.Cancelled)
+            if (token.IsCancellationRequested || result.Status == GraphRunStatus.Cancelled)
             {
-                status = result.Status;
+                status = GraphRunStatus.Cancelled;
                 break;
             }
+            if (pending != null) PresentFrame(index,files,pending);
+            else InvalidateRecords(false,keepRegion:true);
             if (result.Status == GraphRunStatus.Faulted) status = result.Status;
             runs++;
             var records = result.Nodes.Select(pair =>
@@ -2026,19 +2147,11 @@ public partial class ToolBlockEditor : UserControl
             Records.ItemsSource = records;
             RefreshBlockOutputs();
             RefreshPortResults();
-            runRegions.Clear();
-            runEdges.Clear();
-            runPoints.Clear();
-            runPointPoses.Clear();
-            histograms.Clear();
-            caliperProfiles.Clear();
-            blobContours.Clear();
-            blobImages.Clear();
-            blobResults.Clear();
             var inputBitmaps = new Dictionary<Frame,System.Windows.Media.Imaging.BitmapSource>(ReferenceEqualityComparer.Instance);
             foreach (var node in block.Nodes)
             {
                 var nodeOutputs = result.Nodes[node.Id].Outputs;
+                runNodes[node.Id] = node;
                 var imageNode = node;
                 if (node.TypeId == "dbi.blob.point" && block.Links.FirstOrDefault(link => link.ToNode == node.Id && link.ToPort == "blobs") is {} blobLink &&
                     block.Nodes.FirstOrDefault(item => item.Id == blobLink.FromNode && item.TypeId == "dbi.blob") is {} blobSource)
@@ -2061,6 +2174,7 @@ public partial class ToolBlockEditor : UserControl
                     if (!inputBitmaps.TryGetValue(inputFrame,out var bitmap))
                         inputBitmaps[inputFrame] = bitmap = inputFrame.Pixels.ToBitmapSource();
                     inputImages[node.Id] = (bitmap,inputFrame.FixtureToFrame);
+                    RecordDetections(node,inputFrame,nodeOutputs);
                 }
                 if (nodeOutputs.GetValueOrDefault("calibration") is PlanarCalibration calibration)
                     runCalibrations[node.Id] = calibration;
@@ -2155,19 +2269,24 @@ public partial class ToolBlockEditor : UserControl
             var measurements = records.Where(r => block.Nodes.Any(step => step.Id == r.Step && step.TypeId != "dbi.frame"))
                 .Select(r => $"{r.Step}: {r.Detail}");
             var detail = verdicts.Length > 0 ? string.Join(", ",verdicts) : string.Join(", ",measurements);
+            if (FocusedInspection && result.Status == GraphRunStatus.Completed && InspectionValue.Text.Length > 0)
+                detail = InspectionValue.Text + (RuleNode == null ? "" : "   ·   " + RuleDescription.Text);
             var outcome = result.Status == GraphRunStatus.Faulted ? "Faulted" :
                 WorkspaceRunHistory.Result(result.Status,records.SelectMany(row => row.Verdicts ?? []),!WorkspaceRunHasSkippedTools);
             RecordImage(index,files[index],result.Status.ToString(),
                 fault is null ? detail : $"{fault.Step}: {fault.Detail}",outcome == "Undetermined" ? "Review" : outcome);
             if (result.Status == GraphRunStatus.Faulted && playback != Playback.Set) return status;
             index = (index + 1) % files.Count;
+            if (playback != Playback.Once)
+                await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
         } while (!token.IsCancellationRequested && (playback == Playback.Continuous || playback == Playback.Set && runs < files.Count));
         if (playback == Playback.Set && !token.IsCancellationRequested)
         {
             ImageSetTab.IsSelected = true;
-            SetPanelsHidden(false);
+            if (!FocusedInspection || shortArea || ImageStrip.Visibility != Visibility.Visible) SetPanelsHidden(false);
             Status.Text = $"Inspected {runs} images. Faulted: {imageResults.Count(r => r.Status == "Faulted")}. " +
-                $"NG: {imageResults.Count(r => r.Outcome == "NG")}. Double-click a row or press Enter to review.";
+                $"NG: {imageResults.Count(r => r.Outcome == "NG")}. " +
+                (panelsHidden ? "Select a thumbnail to review. Show details for all results." : "Double-click a row or press Enter to review.");
         }
         if (token.IsCancellationRequested) Status.Text += Environment.NewLine + "Stopped";
         return token.IsCancellationRequested ? GraphRunStatus.Cancelled : status;

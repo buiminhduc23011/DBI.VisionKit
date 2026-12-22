@@ -28,7 +28,7 @@ public partial class ToolBlockEditor
     private void UpdateRoiEditor(RecipeNode? node, ImageRecord? record)
     {
         if (roiDrag != null) return;
-        if (node == null || record == null || record.Node != null || record.Mask != null || drawingRegion ||
+        if (node == null || record != SelectedStep || drawingRegion || operatorView ||
             !TryReadEditableRoi(node, out var box))
         {
             editableRoi = null;
@@ -43,7 +43,25 @@ public partial class ToolBlockEditor
     private bool TryReadEditableRoi(RecipeNode node, out WpfRect box)
     {
         box = default;
-        if (Surface.Width < 1 || Surface.Height < 1) return false;
+        if (Preview.Source == null || Surface.Width < 1 || Surface.Height < 1) return false;
+        if (node.TypeId == "dbi.image.colorrange" && referenceBox is {} current &&
+            current.Node == node.Id && ReferenceEquals(current.Source, Preview.Source))
+            return TryMakeRoiBox(current.Box.X, current.Box.Y, current.Box.Width, current.Box.Height, out box);
+        // Direct editing is safe for a scan in image pixels. Other poses use
+        // the existing fixture-aware drawing tool instead of axis-aligned handles.
+        if (node.TypeId is "dbi.caliper.center" or "dbi.caliper.edge")
+        {
+            var link = recipe.Links.FirstOrDefault(l => l.ToNode == node.Id && l.ToPort == "pose");
+            if (link?.FromPort != "value" || recipe.Nodes.FirstOrDefault(n => n.Id == link.FromNode &&
+                n.TypeId == "dbi.input.pose") is not {} origin) return false;
+            try
+            {
+                if (PoseInputForTeaching(origin) != default) return false;
+                var scan = JsonSerializer.Deserialize<ScanSettings>(Settings.Text);
+                return scan?.Roi is {} roi && TryMakeRoiBox(roi.X,roi.Y,roi.Width,roi.Height,out box);
+            }
+            catch (Exception e) when (e is JsonException or System.IO.InvalidDataException or ArgumentException) { return false; }
+        }
         if (node.TypeId is not ("dbi.blob" or "dbi.histogram" or "dbi.ocr" or "dbi.barcode" or "dbi.appearance" or "dbi.locate"))
             return false;
         JsonObject data;
@@ -118,15 +136,20 @@ public partial class ToolBlockEditor
         handles.Freeze();
 
         RoiEditFrame.Data = frame;
+        RoiEditFrame.Stroke = Steps.SelectedItem is RecipeNode { TypeId: "dbi.locate" } ? Brushes.Orange : Brushes.DeepSkyBlue;
         RoiEditFrame.StrokeThickness = 1.5 / scale;
         RoiEditHandles.Data = handles;
         RoiEditHandles.StrokeThickness = 1 / scale;
-        RoiEditFrame.Visibility = RoiEditHandles.Visibility = Visibility.Visible;
+        ResizeHint.Data = new EllipseGeometry(new WpfPoint(box.Right,cy), 12 / scale, 12 / scale);
+        ResizeHint.StrokeThickness = 3 / scale;
+        RoiEditFrame.Visibility = Visibility.Visible;
+        RoiEditHandles.Visibility = EditorDock.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void HideRoiOverlay()
     {
         RoiEditFrame.Visibility = RoiEditHandles.Visibility = Visibility.Collapsed;
+        ResizeHint.Visibility = Visibility.Collapsed;
         RoiEditFrame.Data = RoiEditHandles.Data = null;
     }
 
@@ -175,7 +198,7 @@ public partial class ToolBlockEditor
             RoiHandle.Top or RoiHandle.Bottom => Cursors.SizeNS,
             RoiHandle.TopLeft or RoiHandle.BottomRight => Cursors.SizeNWSE,
             RoiHandle.TopRight or RoiHandle.BottomLeft => Cursors.SizeNESW,
-            _ => null
+            _ => CanDrawDirectly ? Cursors.Cross : null
         };
     }
 
@@ -185,6 +208,7 @@ public partial class ToolBlockEditor
             return false;
         var handle = HitTestRoi(point);
         if (handle == RoiHandle.None) return false;
+        CancelElectricRun();
         roiDrag = new RoiDragState(handle,box,point);
         roiDraft = box;
         Surface.Focus();
@@ -194,9 +218,14 @@ public partial class ToolBlockEditor
             roiDraft = null;
             return false;
         }
+        if (Steps.SelectedItem is RecipeNode { TypeId: "dbi.locate" })
+            SearchRegionOutline.Visibility = Visibility.Collapsed;
+        Outline.Visibility = RunGraphics.Visibility = Visibility.Collapsed;
         Status.Text = handle == RoiHandle.Move
             ? "Move ROI: drag to position, release to apply. Arrow keys nudge 1 px (Shift 10 px). Esc cancels."
             : "Resize ROI: drag the handle, release to apply. Esc cancels.";
+        RefreshBoxGuide();
+        UpdateInspectionReport();
         return true;
     }
 
@@ -206,6 +235,7 @@ public partial class ToolBlockEditor
         var box = ResizeRoi(drag,point);
         roiDraft = box;
         DrawRoiOverlay(box);
+        BoxHint.Text = $"{Math.Round(box.Width):0} × {Math.Round(box.Height):0} px    ·    Release to apply";
         Status.Text = $"ROI  X {Math.Round(box.X):0}  Y {Math.Round(box.Y):0}  W {Math.Round(box.Width):0}  H {Math.Round(box.Height):0} px   (release to apply, Esc cancels)";
     }
 
@@ -226,7 +256,7 @@ public partial class ToolBlockEditor
             Try(() => ApplyRoiBox(rect));
         }
         else Status.Text = "ROI unchanged.";
-        UpdateRoiEditor(Steps.SelectedItem as RecipeNode,ImageRecords.SelectedItem as ImageRecord);
+        DrawRunRegion(Steps.SelectedItem as RecipeNode);
     }
 
     private WpfRect ResizeRoi(RoiDragState drag, WpfPoint point)
@@ -269,6 +299,7 @@ public partial class ToolBlockEditor
     private void ApplyRoiBox(CvRect rect)
     {
         if (Steps.SelectedItem is not RecipeNode node) return;
+        resizeExample = null;
         if (node.TypeId == "dbi.locate") TeachSearchRegion(rect);
         else TeachRegion(rect);
     }

@@ -52,7 +52,7 @@
     </Style>
    </TextBlock.Style>
   </TextBlock>
-  <GroupBox Header="Last run" DockPanel.Dock="Bottom" Margin="0,8,0,0">
+  <Expander Header="Run details" DockPanel.Dock="Bottom" Background="White" Margin="0,8,0,0">
    <ListView x:Name="RunRecords" Height="117" AutomationProperties.Name="Last run tool results">
     <ListView.View>
      <GridView>
@@ -63,14 +63,14 @@
      </GridView>
     </ListView.View>
    </ListView>
-  </GroupBox>
+  </Expander>
   <Border DockPanel.Dock="Right" Width="264" Margin="12,0,0,0" Background="White">
    <ScrollViewer VerticalScrollBarVisibility="Auto">
     <StackPanel Margin="16">
      <TextBlock Text="Reference setup" Style="{StaticResource SectionTitle}"/>
-     <TextBlock Text="Draw on reference image" Style="{StaticResource FieldLabel}"/>
-     <RadioButton x:Name="PickTemplate" Content="Locator template" HorizontalAlignment="Left" Margin="0,2" IsChecked="True"/>
-     <RadioButton Content="Measurement ROI" HorizontalAlignment="Left" Margin="0,2"/>
+     <TextBlock Text="Draw on the reference image" Style="{StaticResource FieldLabel}"/>
+     <RadioButton x:Name="PickTemplate" Content="1   Locator template" HorizontalAlignment="Left" Margin="0,2" IsChecked="True"/>
+     <RadioButton x:Name="PickScan" Content="2   Measurement box" HorizontalAlignment="Left" Margin="0,2"/>
      <Image x:Name="Preview" Height="54" Stretch="Uniform" HorizontalAlignment="Left">
       <Image.Style>
        <Style TargetType="Image">
@@ -136,14 +136,21 @@
    </ScrollViewer>
   </Border>
   <Border Padding="6" Background="White">
-   <Grid Background="{DynamicResource ImageWellBrush}">
+   <DockPanel Background="{DynamicResource ImageWellBrush}">
+    <DockPanel DockPanel.Dock="Top" Background="#15314B">
+     <TextBlock x:Name="MeasurementResult" DockPanel.Dock="Right" Margin="6,3" Padding="9,4" VerticalAlignment="Center"
+                Foreground="White" FontSize="15" FontWeight="SemiBold" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
+     <TextBlock x:Name="DrawGuide" TextWrapping="Wrap" Padding="10,7" Foreground="White" VerticalAlignment="Center"
+                AutomationProperties.LiveSetting="Polite"/>
+    </DockPanel>
+    <Grid>
     <views:ImageViewport x:Name="ImageViewer"/>
-    <Canvas x:Name="Surface" Width="1" Height="1" Background="Transparent"
+    <Canvas x:Name="Surface" Width="1" Height="1" Background="Transparent" Focusable="True" LostMouseCapture="CancelDrag"
      MouseLeftButtonDown="BeginDrag" MouseMove="MoveDrag" MouseLeftButtonUp="EndDrag">
      <Image x:Name="Pixels" Stretch="Fill"/>
-     <Rectangle x:Name="Marker" Stroke="Gold" Visibility="Collapsed"/>
-     <Rectangle x:Name="Measurement" Stroke="Lime" Visibility="Collapsed"/>
-        <Line x:Name="EdgePair" Stroke="Gold" StrokeThickness="1" Visibility="Collapsed" IsHitTestVisible="False"/>
+     <Rectangle x:Name="Marker" Stroke="#48FF93" Visibility="Collapsed" IsHitTestVisible="False"/>
+     <Rectangle x:Name="Measurement" Stroke="DeepSkyBlue" Fill="#1400BFFF" Visibility="Collapsed" IsHitTestVisible="False"/>
+     <Line x:Name="EdgePair" Stroke="Gold" StrokeThickness="2" Visibility="Collapsed" IsHitTestVisible="False"/>
      <Rectangle x:Name="Selection" Stroke="DeepSkyBlue" Visibility="Collapsed"/>
     </Canvas>
     <Grid Background="#F6F8FB">
@@ -169,7 +176,7 @@
        </Style>
       </StackPanel.Style>
       <TextBlock Text="Inspection image" FontWeight="SemiBold" FontSize="16" HorizontalAlignment="Center"/>
-      <TextBlock Text="Load a reference to draw the locator and measurement ROI." TextWrapping="Wrap"
+      <TextBlock Text="Choose a reference image, then draw around a distinctive feature." TextWrapping="Wrap"
                  TextAlignment="Center" Foreground="#52657A" Margin="0,6,0,14"/>
       <Button Content="Load reference image" Click="ReferenceClick" HorizontalAlignment="Center" Padding="14,6"/>
      </StackPanel>
@@ -186,6 +193,7 @@
      </Button>
     </Grid>
    </Grid>
+   </DockPanel>
   </Border>
  </DockPanel>
 </Window>

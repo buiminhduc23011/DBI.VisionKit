@@ -33,7 +33,7 @@
           Background="{StaticResource StudioStop}" Foreground="White" HorizontalAlignment="Left"/>
   <DockPanel x:Name="EditorDock">
   <WrapPanel DockPanel.Dock="Top" Background="#F2F6FA" Margin="0,0,0,3">
-   <Button x:Name="AdvancedSetup" Click="ExpandInspection" Content="Advanced setup" Visibility="Collapsed" ToolTip="Show tool sequence, input connections and palette"/>
+   <Button x:Name="GuidedSetup" Click="ReturnToInspection" Content="Guided setup" Visibility="Collapsed" ToolTip="Return to the task and its settings"/>
    <StackPanel Orientation="Horizontal" x:Name="BlockCommands">
    <TextBlock Text="BLOCK" Style="{StaticResource StudioSection}" VerticalAlignment="Center"/>
    <Button Content="Block files  &#x25BE;" Click="BlockFilesClick" ToolTip="Open or save only this ToolBlock">
@@ -59,10 +59,13 @@
    </ComboBox>
    <Button Content="Add images" Tag="{x:Static views:FluentIcons.Image}" ContentTemplate="{StaticResource StudioLabeledIcon}" Click="ChooseImage" ToolTip="Add images to the block"/>
    <Button x:Name="PanelToggle" Click="TogglePanels" Content="Hide panels" ToolTip="Toggle the full sequence and run results"/>
+   <Button x:Name="AdvancedSetup" Click="ExpandInspection" Content="Advanced setup" Visibility="Collapsed"
+           Tag="{x:Static views:FluentIcons.Toolbox}" ContentTemplate="{StaticResource StudioLabeledIcon}"
+           ToolTip="Show the tool sequence, inputs and palette"/>
    </WrapPanel>
   </WrapPanel>
   <DockPanel DockPanel.Dock="Bottom" Background="#F4F7FA" MinHeight="24">
-   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" x:Name="FrameNavigation">
    <Button Content="{x:Static views:FluentIcons.ChevronLeft}" ContentTemplate="{DynamicResource StudioIcon}" x:Name="PreviousFrame" ToolTip="Previous frame" AutomationProperties.Name="Previous frame" Click="PreviousClick" IsEnabled="False"/>
    <Button Content="{x:Static views:FluentIcons.ChevronRight}" ContentTemplate="{DynamicResource StudioIcon}" x:Name="NextFrame" ToolTip="Next frame" AutomationProperties.Name="Next frame" Click="NextClick" IsEnabled="False"/>
    <ComboBox x:Name="FramePicker" Margin="4,0" MinWidth="90" MaxWidth="140" Visibility="Collapsed"
@@ -255,24 +258,126 @@
     <GridSplitter x:Name="InspectorSplitter" Grid.Column="3" Grid.RowSpan="3" HorizontalAlignment="Stretch"/>
     <TabControl x:Name="Inspector" Grid.Column="4" Grid.RowSpan="3">
     <TabItem x:Name="SetupTab" Header="Tool setup">
-     <DockPanel>
-      <StackPanel DockPanel.Dock="Top" Margin="6,4">
+     <ScrollViewer x:Name="SetupScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel>
+      <StackPanel Margin="9,7">
+       <StackPanel x:Name="InspectionPanel" Visibility="Collapsed">
+        <DockPanel>
+         <Button DockPanel.Dock="Right" Click="HelpClick" Content="Hướng dẫn   F1" Style="{StaticResource StudioLink}"
+                 Tag="{x:Static views:FluentIcons.DocumentText}" Padding="4,0" Margin="0" ToolTip="How to set up this inspection"/>
+         <TextBlock Text="3    SET UP &amp; RUN" VerticalAlignment="Center" FontSize="11" FontWeight="SemiBold" Margin="3,3,0,4" Foreground="{StaticResource StudioAccent}"/>
+        </DockPanel>
+        <TextBlock x:Name="InspectionTitle" Foreground="{StaticResource StudioInk}" FontSize="19" FontWeight="SemiBold" TextWrapping="Wrap" Margin="3,0,0,6"/>
+        <Border x:Name="OcrCropPanel" Visibility="Collapsed" BorderThickness="1" BorderBrush="#C8D6E7"
+                CornerRadius="4" Padding="5" Margin="1,0,1,6" Background="White">
+         <Image x:Name="OcrCrop" MaxHeight="94" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"
+                AutomationProperties.Name="Original text region" ToolTip="Vùng chữ gốc, không có khung che nét chữ"/>
+        </Border>
+        <Border x:Name="ColorReadout" Visibility="Collapsed" BorderThickness="1" BorderBrush="#C8D6E7"
+                CornerRadius="4" Padding="10,8" Margin="1,0,1,6" Background="White">
+         <StackPanel>
+          <DockPanel Margin="0,0,0,6">
+           <Button DockPanel.Dock="Right" Click="CopyColorClick" Content="Copy HEX" Padding="6,2" VerticalAlignment="Center"
+                   ToolTip="Copy the dominant color in the sample box"/>
+           <TextBlock x:Name="ColorSampleCaption" Foreground="{StaticResource StudioSecondary}" FontSize="12"
+                      VerticalAlignment="Center" TextWrapping="Wrap"/>
+          </DockPanel>
+          <DockPanel>
+           <Border x:Name="DominantSwatch" Width="54" Height="54" Margin="0,0,10,0" CornerRadius="5"
+                   BorderBrush="#550C2745" BorderThickness="1" AutomationProperties.Name="Dominant color"/>
+           <StackPanel VerticalAlignment="Center">
+            <TextBlock x:Name="DominantName" Foreground="{StaticResource StudioInk}" FontSize="17" FontWeight="SemiBold"
+                       TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+            <TextBlock x:Name="DominantCode" Foreground="#334F67" FontSize="13" Margin="0,2,0,0" TextWrapping="Wrap"/>
+           </StackPanel>
+          </DockPanel>
+          <DockPanel Margin="0,8,0,0">
+           <Border x:Name="MeanSwatch" Width="19" Height="19" CornerRadius="2" VerticalAlignment="Top" Margin="0,1,7,0"
+                   BorderBrush="#550C2745" BorderThickness="1" AutomationProperties.Name="Mean color"/>
+           <TextBlock x:Name="MeanCode" Foreground="{StaticResource StudioSecondary}" FontSize="12" TextWrapping="Wrap"/>
+          </DockPanel>
+          <TextBlock x:Name="ColorSampleCoverage" TextWrapping="Wrap" Margin="0,5,0,0" Foreground="#265880" FontSize="12"/>
+         </StackPanel>
+        </Border>
+        <Border x:Name="SamplePanel" Visibility="Collapsed" BorderThickness="1" CornerRadius="4"
+                BorderBrush="#D5DFE9" Margin="1,0,1,4" Padding="7,5">
+         <StackPanel>
+          <DockPanel>
+           <Button x:Name="ClearObjectSample" DockPanel.Dock="Right" Content="Clear" Click="ClearSampleClick"
+                   VerticalAlignment="Center" Padding="7,3" ToolTip="Remove this sample and return to manual thresholds"/>
+           <Border BorderBrush="#D5DFE9" BorderThickness="1" CornerRadius="2" Margin="0,0,9,0" Background="White">
+            <Image x:Name="SamplePreview" Width="54" Height="46" Stretch="Uniform" AutomationProperties.Name="Taught object"/>
+           </Border>
+           <StackPanel VerticalAlignment="Center">
+            <TextBlock Text="Object sample" FontWeight="SemiBold" Foreground="{StaticResource StudioInk}"/>
+            <TextBlock x:Name="SampleDetails" Foreground="{StaticResource StudioSecondary}" FontSize="12"/>
+           </StackPanel>
+          </DockPanel>
+          <WrapPanel Margin="0,6,0,1">
+           <RadioButton x:Name="SampleAllColors" Content="All colors" Margin="2,1,14,1" Click="SampleOptionClick"
+                        ToolTip="Match the shape and size of the sample, regardless of color"/>
+           <RadioButton x:Name="SampleSameColor" Content="Same color" Margin="2,1" Click="SampleOptionClick"
+                        ToolTip="Also require a similar dominant color"/>
+          </WrapPanel>
+         </StackPanel>
+        </Border>
+        <DockPanel x:Name="TeachFirst" Margin="0,3,0,6" Visibility="Collapsed">
+         <Button x:Name="UseManualCount" DockPanel.Dock="Right" Content="Use thresholds" Click="ManualCountClick" Padding="7,3"
+                 ToolTip="Use brightness, polarity and area limits instead of teaching a sample"/>
+         <Button Content="Teach object" Style="{StaticResource StudioPrimaryAction}" Click="StartObjectTeach"
+                 Background="#FFD17A" Foreground="#302000" BorderBrush="#FFBE43" Tag="{x:Static views:FluentIcons.Target}"
+                 ToolTip="Kéo khung quanh một vật mẫu. Thả chuột để đếm."/>
+        </DockPanel>
+        <DockPanel x:Name="InspectionActions" Margin="0,3,0,6">
+         <Button DockPanel.Dock="Right" x:Name="RunImages" Style="{StaticResource StudioAction}" Visibility="Collapsed"
+                 Click="RunSetClick" Content="Run set" Tag="{x:Static views:FluentIcons.SquareMultiple}" Margin="5,1,1,1"
+                 ToolTip="Inspect every image in this set with the current settings"/>
+         <Button x:Name="RunInspection" Style="{StaticResource StudioPrimaryAction}" Click="RunOnce"
+                 Background="{StaticResource StudioRun}" BorderBrush="{StaticResource StudioRun}" Content="Run inspection"
+                 Tag="{x:Static views:FluentIcons.Play}" ToolTip="Check the current image with this inspection"/>
+        </DockPanel>
+        <Border x:Name="InspectionReport" CornerRadius="4" Padding="11,9" Background="{StaticResource StudioTint}" Margin="1,2,1,6">
+         <StackPanel>
+          <DockPanel>
+           <TextBlock DockPanel.Dock="Right" x:Name="InspectionTime" Foreground="{StaticResource StudioSecondary}" VerticalAlignment="Center" FontSize="12"/>
+           <TextBlock x:Name="InspectionState" FontWeight="SemiBold" Foreground="{StaticResource StudioAccent}" AutomationProperties.LiveSetting="Polite"/>
+          </DockPanel>
+          <ScrollViewer x:Name="ReadingScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                        Focusable="False" MaxHeight="180">
+           <TextBlock x:Name="InspectionValue" Foreground="{StaticResource StudioInk}" FontSize="18" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                      ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}" AutomationProperties.LiveSetting="Polite"/>
+          </ScrollViewer>
+          <Button x:Name="CopyOcrText" Visibility="Collapsed" Content="Copy text" Click="CopyOcrClick" Margin="0,6,0,1"
+                  Padding="7,3" HorizontalAlignment="Left" ToolTip="Copy all recognized text, including line breaks"/>
+          <TextBlock x:Name="InspectionAdvice" FontSize="13" Foreground="#324B65" TextWrapping="Wrap" Margin="0,4,0,0"
+                     MaxHeight="74" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
+         </StackPanel>
+        </Border>
+       </StackPanel>
        <TextBlock x:Name="ToolName" Foreground="#224A68" FontSize="{DynamicResource StudioHeadingSize}" FontWeight="SemiBold" Margin="2,2,2,5" TextTrimming="CharacterEllipsis"/>
        <WrapPanel>
         <Button x:Name="RunToolButton" Content="Run tool" Click="RunToolClick" Background="{StaticResource StudioAccent}" Foreground="White"
                 ToolTip="Run this tool and its connected inputs on the current image"/>
         <Button x:Name="OpenToolResults" Content="Results" Click="OpenResultsClick" ToolTip="Open a separate results window"/>
+        <Button x:Name="UndoObjectPick" Content="Undo pick" Click="UndoPick" Visibility="Collapsed"
+                ToolTip="Restore the settings used before picking the object"/>
         <Button x:Name="AutoTuneButton" Content="Auto Tune" Click="AutoTuneClick" Visibility="Collapsed"
                 ToolTip="Teach OK / NG or tune Caliper with measured reference widths"/>
         <Button x:Name="RestoreTuneButton" Content="Undo tuning" Click="RestoreTuneClick" Visibility="Collapsed"
                 ToolTip="Restore the tool settings saved before the last Apply"/>
         <CheckBox x:Name="ElectricMode" Content="Auto run" VerticalAlignment="Center"
-                  Margin="6,0" ToolTip="Run the selected tool after a parameter changes" Unchecked="ElectricModeOff"/>
+                  Margin="6,0" ToolTip="Update the result after a change to the box, settings or image" Unchecked="ElectricModeOff"/>
        </WrapPanel>
       </StackPanel>
-      <ScrollViewer x:Name="SetupScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
        <StackPanel Margin="6,0,6,6">
-     <Expander x:Name="HintPanel" Header="Tool guide" Visibility="{Binding Visibility, ElementName=SetupHint}">
+     <DockPanel x:Name="RulePanel" Margin="0,0,0,6" Visibility="Collapsed">
+      <Button x:Name="RuleButton" DockPanel.Dock="Left" HorizontalAlignment="Left" Style="{StaticResource StudioLink}"
+              Tag="{x:Static views:FluentIcons.CheckmarkCircle}" Click="EditRule" Padding="5,6" Margin="1,1,6,1"/>
+      <TextBlock x:Name="RuleDescription" Foreground="{StaticResource StudioSecondary}" FontSize="12"
+                 VerticalAlignment="Center" TextWrapping="Wrap" MaxHeight="50" TextTrimming="CharacterEllipsis"
+                 ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
+     </DockPanel>
+     <Expander x:Name="HintPanel" Header="Tool guide">
       <TextBlock x:Name="SetupHint" TextWrapping="Wrap" Background="#E3F1FC" Foreground="#164B71" Padding="8,6" Margin="0,0,0,4"/>
      </Expander>
      <StackPanel x:Name="InputSection">
@@ -291,7 +396,12 @@
      </StackPanel>
      <Button x:Name="TemplateButton" Content="Load locator template..." Click="ChooseTemplate" HorizontalAlignment="Left"/>
      <StackPanel x:Name="SettingsPanel">
-      <TextBlock Text="PARAMETERS" Style="{StaticResource StudioSection}" Margin="0,4,0,2"/>
+      <TextBlock x:Name="SettingsHeading" Text="PARAMETERS" Style="{StaticResource StudioSection}" Margin="0,4,0,2"/>
+      <CheckBox x:Name="StrictSample" Content="Require closer size and shape" Visibility="Collapsed"
+                Margin="6,6,0,4" Click="SampleOptionClick" ToolTip="Narrow the accepted area, aspect ratio and silhouette range"/>
+      <Button x:Name="PickObject" Content="Pick object" Click="StartObjectPick" HorizontalAlignment="Left" Padding="8,3" Margin="0,3,6,3"
+              Visibility="Collapsed" Tag="{x:Static views:FluentIcons.Target}" ContentTemplate="{StaticResource StudioLabeledIcon}"
+              ToolTip="Click a light or dark object to estimate the manual threshold, polarity and area limits."/>
       <Button Content="{Binding Content, ElementName=DrawRegion}" Click="StartRegion" HorizontalAlignment="Left">
        <Button.Style>
         <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
@@ -312,16 +422,19 @@
       <Button x:Name="DrawSearchRegion" Content="Draw search region on image..." Click="StartSearchRegion" HorizontalAlignment="Left"/>
       <Button x:Name="PickPosePoint" Content="Pick point on image..." Click="StartPosePointPick" HorizontalAlignment="Left"/>
       <Grid x:Name="Fields" Margin="0,3"/>
+      <Expander x:Name="MoreParameters" Header="More parameters" Visibility="Collapsed" Margin="0,5,0,0">
+       <Grid x:Name="ExtraFields" Margin="0,4,0,8"/>
+      </Expander>
       <WrapPanel x:Name="ToolSettingsActions" Margin="0,4">
        <Button x:Name="LoadToolSettings" Content="Load tool..." Click="LoadToolClick"/>
        <Button x:Name="SaveToolSettings" Content="Save tool..." Click="SaveToolClick"/>
        <Button x:Name="ResetTool" Content="Reset tool" Click="ResetToolClick" ToolTip="Restore default parameters and clear this tool's trained template"/>
       </WrapPanel>
-      <Expander Header="Advanced parameters (JSON)">
+      <Expander x:Name="JsonParameters" Header="Advanced parameters (JSON)">
       <TextBox x:Name="Settings" AcceptsReturn="True" TextWrapping="Wrap" FontFamily="Consolas" TextChanged="SettingsChanged"/>
       </Expander>
      </StackPanel>
-    </StackPanel></ScrollViewer></DockPanel></TabItem>
+    </StackPanel></StackPanel></ScrollViewer></TabItem>
     <TabItem x:Name="OutputsTab" Header="Outputs">
      <DockPanel Margin="6">
       <StackPanel DockPanel.Dock="Top">
@@ -352,7 +465,7 @@
      </TabControl.Style>
     <TabItem x:Name="ImageTab" IsSelected="True" Header="Image">
      <Grid Background="#111A23">
-      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <StackPanel>
       <WrapPanel x:Name="PreviewModes" Background="#22394E" TextElement.Foreground="White">
        <WrapPanel.Style>
@@ -393,25 +506,42 @@
        <RadioButton x:Name="MaskMode" Content="Mask" ToolTip="Run Blob to see the accepted pixels in white"/>
        <RadioButton x:Name="OverlayMode" Content="Overlay" ToolTip="Run Blob to highlight accepted pixels on the input"/>
        <CheckBox x:Name="ShowGraphics" Foreground="White" IsChecked="True" Margin="8,2" VerticalAlignment="Center"
-                 Content="Graphics" ToolTip="Show regions, outlines and measurements" Click="ShowGraphicsClick"/>
+                 Content="Show overlays" ToolTip="Show inspection regions, result boxes and measurements" Click="ShowGraphicsClick"/>
        <ToggleButton x:Name="LayerButton" Visibility="{Binding Visibility, ElementName=BlobGraphics}" Padding="6,2" Margin="2"
                      Content="Layers &#x25BE;" ToolTip="Choose Blob graphics"/>
-       <Button x:Name="DrawRegion" Content="Draw ROI" Click="StartRegion" Padding="6,2" Margin="3,2"
-               ToolTip="Draw the processing region on the image"/>
       </WrapPanel>
       <Popup PlacementTarget="{Binding ElementName=LayerButton}" Placement="Bottom" StaysOpen="False"
              IsOpen="{Binding IsChecked, ElementName=LayerButton, Mode=TwoWay}">
        <Border BorderBrush="#849BB0" BorderThickness="1" Background="White" Padding="6" TextElement.Foreground="#173750">
       <StackPanel x:Name="BlobGraphics" Visibility="Collapsed">
-       <CheckBox x:Name="ShowBlobBoundary" Content="Boundary" IsChecked="True" Click="BlobGraphicsChanged" Margin="4"/>
-       <CheckBox x:Name="ShowBlobBox" Content="Image bounding box" Click="BlobGraphicsChanged" Margin="4"/>
+       <CheckBox x:Name="ShowBlobBoundary" Content="Boundary" Click="BlobGraphicsChanged" Margin="4"/>
+       <CheckBox x:Name="ShowBlobBox" Content="Bounding boxes" IsChecked="True" Click="BlobGraphicsChanged" Margin="4"/>
        <CheckBox x:Name="ShowPrincipalBox" Content="Principal bounding box" Click="BlobGraphicsChanged" Margin="4"/>
        <CheckBox x:Name="ShowBlobCenter" Content="Center of mass" Click="BlobGraphicsChanged" Margin="4"/>
       </StackPanel>
        </Border>
       </Popup>
+      <DockPanel x:Name="BoxGuide" Visibility="Collapsed" Background="#15314B" LastChildFill="True">
+       <Button x:Name="TeachObject" Content="Teach object" Click="StartObjectTeach" Padding="10,3" Margin="6,2,0,2"
+               Visibility="Collapsed" Background="#FFD17A" Foreground="#302000" BorderBrush="#FFBE43"
+               FontWeight="SemiBold" Tag="{x:Static views:FluentIcons.Target}" ContentTemplate="{StaticResource StudioLabeledIcon}"
+               ToolTip="Dạy vật mẫu · Kéo khung quanh đúng một vật trên nền trơn. Thả chuột để đếm."/>
+       <Button x:Name="DrawRegion" Content="Draw box" Click="StartRegion" Padding="10,3" Margin="6,2"
+               Background="{StaticResource StudioAccent}" Foreground="White" BorderBrush="#4F93E2"
+               FontWeight="SemiBold" Tag="{x:Static views:FluentIcons.Resize}" ContentTemplate="{StaticResource StudioLabeledIcon}"/>
+       <Button x:Name="CancelBox" Content="Cancel   Esc" Click="CancelBoxClick" Margin="6,2" Padding="10,3"
+               Visibility="Collapsed" ToolTip="Keep the previous region"/>
+       <Button x:Name="ClearBox" DockPanel.Dock="Right" Content="Full image" Padding="8,4" Margin="4"
+               ToolTip="Remove the inspection region and use the whole image" Click="ClearBoxClick"/>
+       <Button x:Name="RestoreOverlays" Click="RestoreOverlaysClick" Content="Show boxes" Padding="8,4"
+               Visibility="Collapsed" Margin="6,4" Background="{StaticResource StudioAccent}" Foreground="White"/>
+       <TextBlock x:Name="BoxHint" Foreground="White" TextWrapping="Wrap" VerticalAlignment="Center"
+                  TextTrimming="CharacterEllipsis" MaxHeight="35" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"
+                  Margin="4,2,8,2" AutomationProperties.LiveSetting="Polite"/>
+      </DockPanel>
       </StackPanel>
       <views:ImageViewport x:Name="ImageViewer" Grid.Row="1"/>
+      <views:ImageFilmstrip x:Name="ImageStrip" Grid.Row="2" Visibility="Collapsed"/>
       <Button Grid.Row="1" Content="Add inspection images..." Tag="{x:Static views:FluentIcons.Image}" ContentTemplate="{StaticResource StudioLabeledIcon}" Click="ChooseImage" Padding="12,6"
               Background="{StaticResource StudioAccent}" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center">
        <Button.Style><Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
@@ -427,8 +557,16 @@
         </Style.Triggers>
        </Style></Button.Style>
       </Button>
-      <ComboBox x:Name="ImageRecords" AutomationProperties.Name="Image record" DisplayMemberPath="Label"
-                SelectionChanged="ImageRecordChanged" Margin="0"/>
+      <Grid x:Name="RecordSelector">
+       <ComboBox x:Name="ImageRecords" AutomationProperties.Name="Image record" DisplayMemberPath="Label"
+                 SelectionChanged="ImageRecordChanged" Margin="0"/>
+       <DockPanel x:Name="OverlayLegend" Margin="8,0" Visibility="Collapsed" VerticalAlignment="Center" TextElement.Foreground="#143655">
+        <Rectangle x:Name="AreaSwatch" Width="13" Height="11" Stroke="#006AA6" StrokeThickness="2" Margin="0,0,6,0"/>
+        <TextBlock x:Name="AreaLabel" Margin="0,0,16,0" FontWeight="SemiBold"/>
+        <Rectangle x:Name="ResultSwatch" Width="13" Height="11" Stroke="#007445" StrokeThickness="2" Margin="0,0,6,0"/>
+        <TextBlock x:Name="ResultLabel" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+       </DockPanel>
+      </Grid>
        <Canvas x:Name="Surface" Width="1" Height="1" ClipToBounds="True" Background="Transparent"
                Focusable="True" ToolTip="Scroll to zoom. Hold Space and drag or middle-drag to pan. Drag ROI handles to move or resize; arrow keys nudge 1 px (Shift 10 px)."
                MouseLeftButtonDown="BeginRegion" MouseMove="MoveRegion" MouseLeftButtonUp="EndRegion" LostMouseCapture="ReleaseRegion">
@@ -438,10 +576,17 @@
         <Image x:Name="MaskOverlay" Stretch="Fill" RenderOptions.BitmapScalingMode="NearestNeighbor" IsHitTestVisible="False"/>
         <Canvas x:Name="GraphicsLayer" IsHitTestVisible="False" Width="{Binding Width, ElementName=Surface}" Height="{Binding Height, ElementName=Surface}">
         <Rectangle x:Name="SearchRegionOutline" Visibility="Collapsed" Stroke="Orange" StrokeThickness="1" StrokeDashArray="4 2" IsHitTestVisible="False" AutomationProperties.Name="Locator search region"/>
-        <Rectangle x:Name="Outline" Visibility="Collapsed" Stroke="DeepSkyBlue" StrokeThickness="1" Fill="#2200BFFF" IsHitTestVisible="False"/>
-        <Polygon x:Name="PolygonOutline" Visibility="Collapsed" Stroke="DeepSkyBlue" StrokeThickness="1" Fill="#2200BFFF" IsHitTestVisible="False"/>
-        <Path x:Name="BlobContours" Stroke="Lime" StrokeThickness="1" IsHitTestVisible="False"/>
-        <Path x:Name="BlobBoxes" Stroke="DeepSkyBlue" StrokeThickness="1" IsHitTestVisible="False"/>
+        <Rectangle x:Name="Outline" Visibility="Collapsed" Stroke="DeepSkyBlue" StrokeThickness="2" IsHitTestVisible="False"/>
+        <Rectangle x:Name="SampleOutline" Visibility="Collapsed" Stroke="#F59D0D" StrokeThickness="2.5"
+                   Fill="#1DFFB832" IsHitTestVisible="False" AutomationProperties.Name="One object sample"/>
+        <Polygon x:Name="PolygonOutline" Visibility="Collapsed" Stroke="DeepSkyBlue" StrokeThickness="2" Fill="#1400BFFF" IsHitTestVisible="False"/>
+        <Canvas x:Name="RunGraphics" Width="{Binding Width,ElementName=Surface}" Height="{Binding Height,ElementName=Surface}" IsHitTestVisible="False">
+        <Path x:Name="ChangedCells" Fill="#DFFF3045" AutomationProperties.Name="Changes from taught appearance"/>
+        <Path x:Name="BlobContours" Stroke="#BCF7FF36" StrokeThickness="1" IsHitTestVisible="False"/>
+        <Path x:Name="BlobBoxHalo" Data="{Binding Data,ElementName=BlobBoxes}" Stroke="#B0091926" StrokeThickness="4"/>
+        <Path x:Name="BlobBoxes" Stroke="#48FF93" StrokeThickness="2" AutomationProperties.Name="Detected objects"/>
+        <Path x:Name="DetectionHalo" Data="{Binding Data,ElementName=DetectionBoxes}" Stroke="#B0091926" StrokeThickness="4"/>
+        <Path x:Name="DetectionBoxes" Stroke="#48FF93" StrokeThickness="2" AutomationProperties.Name="Detected regions"/>
         <Path x:Name="PrincipalBoxes" Stroke="Orange" StrokeThickness="1" IsHitTestVisible="False"/>
         <Path x:Name="BlobCenters" Stroke="Magenta" StrokeThickness="1" IsHitTestVisible="False"/>
         <Path x:Name="SelectedContour" Stroke="Gold" StrokeThickness="2" IsHitTestVisible="False"/>
@@ -456,9 +601,12 @@
           <Path Data="M 0,0 L 0,18 M -2,14 L 0,18 L 2,14" Stroke="LimeGreen" StrokeThickness="1.4"/>
           <TextBlock Canvas.Left="-3" Canvas.Top="19" Foreground="LimeGreen" FontSize="9" Text="Y"/>
         </Canvas>
-        <Line x:Name="EdgePair" Stroke="Gold" StrokeThickness="1" Visibility="Collapsed" IsHitTestVisible="False"/>
-        <Path x:Name="RoiEditFrame" Stroke="#00A6FF" Fill="#0C00A6FF" StrokeLineJoin="Round" IsHitTestVisible="False" Visibility="Collapsed"/>
+        <Line x:Name="EdgePair" Stroke="Gold" StrokeThickness="2" Visibility="Collapsed" IsHitTestVisible="False"/>
+        <Path x:Name="EdgeMarkers" Fill="Gold" Stroke="#122C3B" StrokeThickness="1"/>
+        </Canvas>
+        <Path x:Name="RoiEditFrame" Stroke="#00A6FF" StrokeLineJoin="Round" IsHitTestVisible="False" Visibility="Collapsed"/>
         <Path x:Name="RoiEditHandles" Fill="White" Stroke="#0067A8" StrokeLineJoin="Round" IsHitTestVisible="False" Visibility="Collapsed"/>
+        <Path x:Name="ResizeHint" Stroke="#FFBD3D" IsHitTestVisible="False" Visibility="Collapsed" AutomationProperties.Name="Drag this handle toward the center of the image"/>
         </Canvas>
        </Canvas>
      </Grid>

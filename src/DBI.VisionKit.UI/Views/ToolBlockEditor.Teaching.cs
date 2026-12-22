@@ -25,8 +25,20 @@ public partial class ToolBlockEditor
 
     private void AutoTuneClick(object sender,RoutedEventArgs e) => OpenTeaching();
 
+    internal InspectionTuner CreateTuner()
+    {
+        if (objectSample != null) throw new InvalidDataException("Clear the object sample before using Auto Tune.");
+        if (Steps.SelectedItem is not RecipeNode node || imageLink != null)
+            throw new InvalidDataException("Select a tool and use a local image set for teaching.");
+        var snapshot = Snapshot(node.Id);
+        if (ResolveNumberInputs(snapshot).Count + ResolvePoseInputs(snapshot).Count + ResolveTextInputs(snapshot).Count != 0)
+            throw new InvalidDataException("Teaching requires self-contained ToolBlock inputs.");
+        return new InspectionTuner(snapshot,node.Id);
+    }
+
     internal void OpenTeaching() => Try(() =>
     {
+        if (objectSample != null) throw new InvalidDataException("Clear the object sample before using Auto Tune.");
         if (Steps.SelectedItem is not RecipeNode node || imageLink != null)
             throw new InvalidDataException("Select a tool and use a local image set for teaching.");
         var owner = Window.GetWindow(this);
@@ -37,14 +49,12 @@ public partial class ToolBlockEditor
             Assign(images);
         }
         CancelElectricRun();
-        var snapshot = Snapshot(node.Id);
-        if (ResolveNumberInputs(snapshot).Count + ResolvePoseInputs(snapshot).Count + ResolveTextInputs(snapshot).Count != 0)
-            throw new InvalidDataException("Teaching requires self-contained ToolBlock inputs.");
         var set = (ImageSet)SourceSet.SelectedItem;
-        var dialog = new TeachingWindow(new InspectionTuner(snapshot,node.Id),set.Files,
+        var dialog = new TeachingWindow(CreateTuner(),set.Files,
             corrections.Where(c => c.Key.Id == node.Id).ToDictionary(c => c.Key.Hash,c => c.Value)) { Owner = owner };
         if (dialog.ShowDialog() == true && dialog.Result is {} result)
         {
+            newCounter = null;
             Settings.Text = result.Settings.ToJsonString(indented);
             foreach (var label in result.Settings["Teaching"]!.Deserialize<TeachingManifest>()!.Labels)
                 corrections.Remove((node.Id,label.Hash));

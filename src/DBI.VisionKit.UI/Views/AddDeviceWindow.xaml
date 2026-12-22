@@ -1,12 +1,15 @@
 <Window FontSize="{DynamicResource StudioBodySize}" TextOptions.TextFormattingMode="Display" x:Class="DBI.VisionKit.UI.Views.AddDeviceWindow"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- Title="Add Device" Width="620" Height="340" MinWidth="440" MinHeight="240"
+ Title="Connect a camera" Width="650" Height="385" MinWidth="460" MinHeight="280"
  WindowStartupLocation="CenterOwner" Loaded="RefreshDevices">
- <DockPanel Margin="10">
+ <DockPanel Margin="16">
+  <TextBlock DockPanel.Dock="Top" Text="Choose a USB or GigE Vision camera" FontSize="19" FontWeight="SemiBold" Foreground="#172B43"/>
+  <TextBlock DockPanel.Dock="Top" Text="Open camera setup, select a video format and capture a frame to start an inspection."
+             FontSize="13" Margin="0,6,0,12" Foreground="#52657B" TextWrapping="Wrap"/>
   <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
    <Button x:Name="Refresh" Content="Refresh" Click="RefreshDevices" Padding="14,3"/>
-   <Button Content="Add" Click="Accept" IsDefault="True" Padding="14,3" Margin="6,0">
+   <Button Content="Open camera setup" Click="Accept" IsDefault="True" Padding="14,5" Margin="6,0" Background="#135FC7" Foreground="White">
     <Button.Style><Style TargetType="Button"><Style.Triggers>
      <DataTrigger Binding="{Binding SelectedItem, ElementName=Devices}" Value="{x:Null}"><Setter Property="IsEnabled" Value="False"/></DataTrigger>
     </Style.Triggers></Style></Button.Style>
@@ -14,12 +17,12 @@
    <Button Content="Cancel" IsCancel="True" Padding="14,3"/>
   </StackPanel>
   <TextBlock DockPanel.Dock="Bottom" x:Name="Status" Margin="0,6,0,0" TextWrapping="Wrap"/>
-  <ListView x:Name="Devices" AutomationProperties.Name="GigE Vision devices" SelectionMode="Single">
+  <ListView x:Name="Devices" AutomationProperties.Name="USB and GigE Vision cameras" SelectionMode="Single">
    <ListView.View><GridView>
     <GridViewColumn Header="Device name" DisplayMemberBinding="{Binding Name}"/>
     <GridViewColumn Header="Manufacturer" DisplayMemberBinding="{Binding Manufacturer}"/>
     <GridViewColumn Header="Model" DisplayMemberBinding="{Binding Model}"/>
-    <GridViewColumn Header="IP address" DisplayMemberBinding="{Binding Address}"/>
+    <GridViewColumn Header="Address" DisplayMemberBinding="{Binding Address}"/>
     <GridViewColumn Header="Serial number" DisplayMemberBinding="{Binding Serial}"/>
    </GridView></ListView.View>
   </ListView>

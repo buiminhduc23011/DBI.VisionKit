@@ -1,0 +1,31 @@
+{
+  "SchemaVersion": 1,
+  "RecipeId": "flange-bolt-holes",
+  "Revision": 1,
+  "Nodes": [
+    { "Id": "image", "TypeId": "dbi.frame" },
+    {
+      "Id": "holes",
+      "TypeId": "dbi.blob",
+      "Parameters": {
+        "UseRoi": true,
+        "RoiX": 160, "RoiY": 56, "RoiWidth": 400, "RoiHeight": 374,
+        "ThresholdValue": 75,
+        "ThresholdType": 1,
+        "BlurKernelSize": 5,
+        "MinArea": 600,
+        "MaxArea": 1400
+      }
+    },
+    {
+      "Id": "accept",
+      "TypeId": "dbi.tolerance.number",
+      "Parameters": { "Minimum": 8, "Maximum": 8 }
+    }
+  ],
+  "Links": [
+    { "FromNode": "image", "FromPort": "frame", "ToNode": "holes", "ToPort": "frame" },
+    { "FromNode": "holes", "FromPort": "count", "ToNode": "accept", "ToPort": "value" }
+  ],
+  "Assets": {}
+}

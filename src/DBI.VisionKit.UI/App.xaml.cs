@@ -26,12 +26,34 @@ public partial class App : Application
         var services = new ServiceCollection();
         ConfigureServices(services);
         ServiceProvider = services.BuildServiceProvider();
+
+        if (e.Args is [string file] && file.EndsWith(".workspace.json", StringComparison.OrdinalIgnoreCase))
+            OpenOnStartup(file, preview:false);
+        else if (e.Args is ["--preview", string path] && path.EndsWith(".workspace.json", StringComparison.OrdinalIgnoreCase))
+            OpenOnStartup(path, preview:true);
     }
+
+    private void OpenOnStartup(string path, bool preview) =>
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(async () =>
+        {
+            if (MainWindow is not Views.MainWindow home) return;
+            home.IsEnabled = false;
+            MainWindow? opened;
+            try
+            {
+                opened = await home.OpenWorkspaceFile(path);
+            }
+            finally { home.IsEnabled = true; }
+            if (opened == null) return;
+            MainWindow = opened;
+            home.Close();
+            if (preview) await opened.PreviewLocalInspection();
+        }));
 
     private void ConfigureServices(IServiceCollection services)
     {
         // Register VisionParameters as singleton (shared state for tuning)
-        services.AddSingleton<VisionParameters>();
+        services.AddSingleton(new VisionParameters { Language = "vie+eng", EnhanceText = true });
 
         // Register Vision Tools
         services.AddSingleton<IVisionTool, BlobTool>();

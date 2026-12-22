@@ -38,13 +38,13 @@ public partial class MainViewModel
         throw new IOException("Cannot open video. Check the file and codec.");
     }
 
-    private void ShowFrame(Mat frame)
+    private void ShowFrame(Mat frame,bool resetResults = true)
     {
         var bitmap = frame.ToBitmapSource();
         var replacement = frame.Clone();
         _sourceMat?.Dispose();
         _sourceMat = replacement;
-        ClearResult();
+        if (resetResults) ClearResult();
         OriginalImage = bitmap;
     }
 
@@ -66,7 +66,7 @@ public partial class MainViewModel
             ShowFrame(frame);
             VideoName = Path.GetFileName(path);
             VideoProgress = count > 0 ? $"{count} frames" : "Preview";
-            StatusText = "Video ready. Press Run to process all frames.";
+            StatusText = "Video ready. Select Run video to process all frames.";
             _videoPath = path;
             RunVideoCommand.NotifyCanExecuteChanged();
         }
@@ -95,17 +95,17 @@ public partial class MainViewModel
             while (!token.IsCancellationRequested && await Task.Run(() => capture.Read(frame)))
             {
                 if (token.IsCancellationRequested || frame.Empty()) break;
-                ShowFrame(frame);
-                await ExecuteFrameAsync();
+                await ExecuteFrameAsync(frame,token);
                 if (version != _videoVersion) return;
+                if (token.IsCancellationRequested) break;
                 done++;
                 var position = total > 0 ? $"{done}/{total}" : done.ToString();
                 VideoProgress = $"Frame {position}   {done / timer.Elapsed.TotalSeconds:F1} FPS";
             }
             if (version != _videoVersion) return;
-            StatusText = token.IsCancellationRequested ? "Stopped. Run restarts from frame 1."
+            StatusText = token.IsCancellationRequested ? "Stopped. Run video restarts from frame 1."
                 : done == 0 || done < total ? $"Video ended early after {done} frames."
-                : $"Finished {done} frames. Run to replay.";
+                : $"Finished {done} frames. Select Run video to replay.";
         }
         catch (Exception ex)
         {

@@ -92,7 +92,7 @@ public partial class ToolBlockEditor
         ResultsRow.Height = hide ? GridLength.Auto : resultsHeight;
         DividerRow.Height = new GridLength(hide ? 0 : 4);
         Diagnostics.Visibility = ResultsSplitter.Visibility = hide ? Visibility.Collapsed : Visibility.Visible;
-        PanelToggle.Content = hide ? "Show panels" : "Hide panels";
+        PanelToggle.Content = (hide ? "Show " : "Hide ") + (FocusedInspection ? "details" : "panels");
         ArrangeWorkArea(WorkArea.ActualWidth);
     }
 
@@ -102,7 +102,8 @@ public partial class ToolBlockEditor
         {
             shortArea = e.NewSize.Height < 450;
             InputsPanel.IsExpanded = !shortArea;
-            SetPanelsHidden(shortArea);
+            if (!FocusedInspection || shortArea) SetPanelsHidden(shortArea);
+            UpdateImageStrip();
         }
         ArrangeWorkArea(e.NewSize.Width);
     }

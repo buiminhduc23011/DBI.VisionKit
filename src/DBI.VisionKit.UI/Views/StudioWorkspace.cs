@@ -72,25 +72,38 @@ internal sealed record StudioWorkspace(int Version, string[][] ImageSets, BlockS
         token.ThrowIfCancellationRequested();
         foreach (var block in blocks) block.PrepareWorkspaceCycle();
         frameCache ??= WorkspaceFrameCache.Create();
-        for (int index = 0; index < blocks.Count; index++)
+        try
         {
-            token.ThrowIfCancellationRequested();
-            starting(index);
-            GraphRunStatus result;
-            try { result = await blocks[index].RunWorkspaceFrame(token,refreshSource,frameCache,sequence); }
-            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            for (int index = 0; index < blocks.Count; index++)
             {
-                finished?.Invoke(index,GraphRunStatus.Cancelled,"Cancelled");
-                throw;
+                token.ThrowIfCancellationRequested();
+                starting(index);
+                var block = blocks[index];
+                GraphRunStatus result;
+                try { result = await block.RunWorkspaceFrame(token,refreshSource,frameCache,sequence); }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    finished?.Invoke(index,GraphRunStatus.Cancelled,"Cancelled");
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    block.FinishWorkspaceFrame(discard:true);
+                    block.InspectionError(ex.Message);
+                    finished?.Invoke(index,GraphRunStatus.Faulted,ex.Message);
+                    throw;
+                }
+                block.FinishWorkspaceFrame();
+                finished?.Invoke(index,result,block.Status.Text);
+                if (result == GraphRunStatus.Cancelled) throw new OperationCanceledException(token);
+                if (result == GraphRunStatus.Faulted) throw new InvalidOperationException(block.Status.Text);
             }
-            catch (Exception ex)
-            {
-                finished?.Invoke(index,GraphRunStatus.Faulted,ex.Message);
-                throw;
-            }
-            finished?.Invoke(index,result,blocks[index].Status.Text);
-            if (result == GraphRunStatus.Cancelled) throw new OperationCanceledException(token);
-            if (result == GraphRunStatus.Faulted) throw new InvalidOperationException(blocks[index].Status.Text);
+        }
+        finally
+        {
+            // Keep a stopped viewer on the last complete frame. A failed cycle must
+            // invalidate blocks that could not run, including their published values.
+            foreach (var block in blocks) block.FinishWorkspaceFrame(discard:!token.IsCancellationRequested);
         }
     }
     internal static async Task RunContinuous(IReadOnlyList<ToolBlockEditor> blocks,Action<long,int> starting,

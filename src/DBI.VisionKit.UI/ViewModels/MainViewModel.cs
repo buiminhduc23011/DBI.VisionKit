@@ -34,6 +34,7 @@ public partial class MainViewModel : ObservableObject
     private string _statusText = "Ready";
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ResultPrompt))]
     private BitmapSource? _originalImage;
 
     [ObservableProperty]
@@ -45,6 +46,12 @@ public partial class MainViewModel : ObservableObject
 
     public bool IsCaliperSelected => SelectedTool is CaliperTool;
     public bool IsBlobSelected => SelectedTool is BlobTool;
+    public bool DarkObjects
+    {
+        get => ((int)Parameters.ThresholdType & 7) == (int)ThresholdTypes.BinaryInv;
+        set => Parameters.ThresholdType = (ThresholdTypes)(((int)Parameters.ThresholdType & ~7) |
+            (value ? (int)ThresholdTypes.BinaryInv : (int)ThresholdTypes.Binary));
+    }
     public bool IsOcrSelected => SelectedTool is OcrTool;
     public bool UsesThreshold => IsBlobSelected || IsOcrSelected || SelectedTool is BarcodeTool;
     public EdgePolarity[] EdgePolarities { get; } = Enum.GetValues<EdgePolarity>();
@@ -56,8 +63,13 @@ public partial class MainViewModel : ObservableObject
     private VisionParameters _parameters;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(ResultText))]
+    [NotifyPropertyChangedFor(nameof(ResultText),nameof(ResultPrompt))]
     private VisionResult? _lastResult;
+
+    public string ResultPrompt => OriginalImage == null ? "Open an image or import a video."
+        : IsProcessing ? "Inspecting…"
+        : LastResult is { Success: false } ? ResultText
+        : "Select Execute to inspect this frame.";
 
     public string ResultText => LastResult switch
     {
@@ -65,6 +77,7 @@ public partial class MainViewModel : ObservableObject
         { Success: false } result => result.ErrorMessage ?? "Failed",
         { Text: { } text } result => $"{text}  ({result.MatchScore:P1})",
         { BarcodeValue: { } value } result => $"{result.BarcodeFormat}  {value}",
+        { Blobs.Count: 0 } => "0 objects. Check Dark objects, threshold and area limits.",
         { Blobs: { } blobs } => $"Blobs: {blobs.Count}",
         { MatchPose: {} pose } result when pose.AngleDegrees != 0 || pose.Scale != 1 => $"Match: {result.MatchScore:P1} at ({pose.X}, {pose.Y}), {pose.AngleDegrees} deg, scale {pose.Scale:P0} in search region",
         { MatchLocation: { } box } result => $"Match: {result.MatchScore:P1} at ({box.X}, {box.Y}) in search region",
@@ -73,6 +86,7 @@ public partial class MainViewModel : ObservableObject
     };
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ResultPrompt))]
     private bool _isProcessing;
 
     [ObservableProperty]
@@ -134,6 +148,8 @@ public partial class MainViewModel : ObservableObject
         // Subscribe to parameter changes for real-time updates
         _parameters.PropertyChanged += (s, e) =>
         {
+            if (e.PropertyName == nameof(Parameters.ThresholdType)) OnPropertyChanged(nameof(DarkObjects));
+            if (e.PropertyName == nameof(Parameters.UseRoi)) IsRoiEnabled = Parameters.UseRoi;
             if (e.PropertyName == nameof(Parameters.PresetName)) return;
             ClearResult();
             if (!IsRealTimeEnabled && _sourceMat != null) StatusText = "Parameters changed - click Execute to run";
@@ -198,7 +214,7 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand]
     private Task ExecuteToolAsync() => RunVideoCommand.IsRunning ? Task.CompletedTask : ExecuteFrameAsync();
 
-    private async Task ExecuteFrameAsync()
+    private async Task ExecuteFrameAsync(Mat? nextFrame = null,CancellationToken token = default)
     {
         if (_sourceMat == null || SelectedTool == null)
         {
@@ -212,18 +228,20 @@ public partial class MainViewModel : ObservableObject
         await _executionGate.WaitAsync();
         try
         {
-            if (revision != _revision) return;
+            if (revision != _revision || token.IsCancellationRequested) return;
             IsProcessing = true;
             StatusText = $"Executing {tool.Name}...";
-            using var source = _sourceMat.Clone();
+            using var source = (nextFrame ?? _sourceMat).Clone();
             var settings = Parameters.Clone();
             var selectedRegion = settings.RoiRegions.FirstOrDefault(region => region.Id == SelectedRoiId);
             if (settings.UseRoi && selectedRegion != null) settings.SetRoi(selectedRegion.ToRect());
             var result = await tool.ExecuteAsync(source, settings);
             using var pixels = result.ProcessedImage;
             result.ProcessedImage = null;
-            if (revision != _revision) return;
-
+            if (revision != _revision || token.IsCancellationRequested) return;
+            // Publish a matching pair only after this frame has finished. This
+            // also preserves the last complete overlay when Stop is pressed.
+            if (nextFrame != null) ShowFrame(nextFrame,resetResults:false);
             UpdateOverlays(result, settings);
             ProcessedImage = !result.Success ? null
                 : tool is BlobTool or BarcodeTool or CaliperTool ? RenderOverlay(source)
@@ -236,7 +254,7 @@ public partial class MainViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            if (revision == _revision)
+            if (revision == _revision && !token.IsCancellationRequested)
             {
                 ClearResult();
                 StatusText = $"Error: {ex.Message}";
@@ -274,6 +292,8 @@ public partial class MainViewModel : ObservableObject
     private void ResetParameters()
     {
         Parameters.Reset();
+        Parameters.Language = "vie+eng";
+        Parameters.EnhanceText = true;
         SelectedRoiId = -1;
         IsRoiEnabled = Parameters.UseRoi;
         StatusText = "Parameters reset to defaults";
@@ -407,6 +427,13 @@ public partial class MainViewModel : ObservableObject
         
         RoiStartPoint = imagePoint;
         RoiRect = new System.Windows.Rect(RoiStartPoint, RoiStartPoint);
+    }
+
+    internal void CancelRoiSelection()
+    {
+        IsDrawingRoi = false;
+        RoiRect = System.Windows.Rect.Empty;
+        StatusText = "Box cancelled.";
     }
 
     /// <summary>
@@ -548,7 +575,7 @@ public partial class MainViewModel : ObservableObject
     private BitmapSource RenderOverlay(Mat source)
     {
         // The execution frame is a private copy. Keep the original and SDK masks intact.
-        var green = new Scalar(85, 195, 0, 255);
+        var green = new Scalar(147, 255, 72, 255);
         int thickness = Math.Clamp(Math.Min(source.Width, source.Height) / 240, 1, 5);
         foreach (var shape in OverlayShapes)
         {
@@ -596,6 +623,13 @@ public partial class MainViewModel : ObservableObject
             }
         }
 
+        foreach (var word in result.WordBounds)
+            OverlayShapes.Add(new OverlayShape
+            {
+                Type = ShapeType.Rectangle,
+                Bounds = new System.Windows.Rect(word.X,word.Y,word.Width,word.Height)
+            });
+
         // Add pattern match overlay
         if (result.MatchLocation.HasValue)
         {
@@ -612,6 +646,7 @@ public partial class MainViewModel : ObservableObject
             {
                 Type = ShapeType.Rectangle,
                 Bounds = new System.Windows.Rect(loc.X, loc.Y, loc.Width, loc.Height),
+                Corners = result.MatchCorners.Select(p => new System.Windows.Point(p.X,p.Y)).ToArray(),
                 Label = result.BarcodeValue ?? $"Match: {result.MatchScore:P1}",
                 IsHighlighted = true
             });
@@ -653,6 +688,8 @@ public partial class MainViewModel : ObservableObject
         Parameters.MinArea = source.MinArea;
         Parameters.MaxArea = source.MaxArea;
         Parameters.Language = source.Language;
+        Parameters.TextLayout = source.TextLayout;
+        Parameters.EnhanceText = source.EnhanceText;
         Parameters.TessdataPath = source.TessdataPath;
         Parameters.TemplatePath = source.TemplatePath;
         Parameters.MatchThreshold = source.MatchThreshold;
@@ -683,6 +720,7 @@ public class OverlayShape
 {
     public ShapeType Type { get; set; }
     public System.Windows.Rect Bounds { get; set; }
+    public System.Windows.Point[] Corners { get; set; } = [];
     public System.Windows.Point StartPoint { get; set; }
     public System.Windows.Point EndPoint { get; set; }
     public string Label { get; set; } = string.Empty;

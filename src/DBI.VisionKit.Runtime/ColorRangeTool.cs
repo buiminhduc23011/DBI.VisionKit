@@ -7,8 +7,12 @@ namespace DBI.VisionKit.Runtime;
 public sealed record ColorRangeSettings(int RedMin = 0,int RedMax = 65535,int GreenMin = 0,int GreenMax = 65535,
     int BlueMin = 0,int BlueMax = 65535,int SampleTolerance = 0)
 {
+    public ColorSample? Sample { get; init; }
+    public bool MainColorOnly { get; init; }
+
     public void Validate()
     {
+        Sample?.Validate();
         if (!Valid(RedMin,RedMax) || !Valid(GreenMin,GreenMax) || !Valid(BlueMin,BlueMax) || SampleTolerance is < 0 or > 65535)
             throw new InvalidDataException("Each color range must satisfy 0 <= minimum <= maximum <= 65535; sample tolerance must be 0 to 65535.");
     }
@@ -28,7 +32,13 @@ public sealed class ColorRangeTool : IGraphTool
             new("bboxWidth",PortType.Number,Unit:"px"),
             new("bboxHeight",PortType.Number,Unit:"px"),
             new("centerX",PortType.Number,Unit:"px"),
-            new("centerY",PortType.Number,Unit:"px")
+            new("centerY",PortType.Number,Unit:"px"),
+            new("sampleMeanHex",PortType.Text,Required:false),
+            new("sampleDominantHex",PortType.Text,Required:false),
+            new("sampleRed",PortType.Number,Required:false),
+            new("sampleGreen",PortType.Number,Required:false),
+            new("sampleBlue",PortType.Number,Required:false),
+            new("sampleCoverage",PortType.Number,Required:false,Unit:"%")
         ]),
         () => new ColorRangeTool());
 
@@ -53,16 +63,12 @@ public sealed class ColorRangeTool : IGraphTool
             Cv2.InRange(color,new Scalar(settings.BlueMin,settings.GreenMin,settings.RedMin),
                 new Scalar(settings.BlueMax,settings.GreenMax,settings.RedMax),mask);
         token.ThrowIfCancellationRequested();
-        var frame = source.WithPixels(mask);
-
         double matched = Cv2.CountNonZero(mask);
         double total = (double)mask.Rows * mask.Cols;
         double bboxX = 0, bboxY = 0, bboxWidth = 0, bboxHeight = 0, centerX = 0, centerY = 0;
         if (matched > 0)
         {
-            using var nonZero = new Mat();
-            Cv2.FindNonZero(mask,nonZero);
-            var bounds = Cv2.BoundingRect(nonZero);
+            var bounds = Cv2.BoundingRect(mask);
             bboxX = bounds.X;
             bboxY = bounds.Y;
             bboxWidth = bounds.Width;
@@ -76,7 +82,6 @@ public sealed class ColorRangeTool : IGraphTool
         }
         var outputs = new Dictionary<string,object?>
         {
-            ["outputImage"] = frame,
             ["matchedPixels"] = matched,
             ["coverage"] = total > 0 ? matched * 100 / total : 0,
             ["bboxX"] = bboxX,
@@ -86,6 +91,19 @@ public sealed class ColorRangeTool : IGraphTool
             ["centerX"] = centerX,
             ["centerY"] = centerY
         };
+        if (settings.Sample is {} sample && sample.ImageWidth == color.Width && sample.ImageHeight == color.Height)
+        {
+            var current = ColorSample.Measure(color, sample.Box, token);
+            using var inside = new Mat(mask, sample.Box);
+            outputs["sampleMeanHex"] = current.Mean.Hex(current.Maximum);
+            outputs["sampleDominantHex"] = current.Dominant.Hex(current.Maximum);
+            outputs["sampleRed"] = current.Mean.R;
+            outputs["sampleGreen"] = current.Mean.G;
+            outputs["sampleBlue"] = current.Mean.B;
+            outputs["sampleCoverage"] = 100d * Cv2.CountNonZero(inside) / inside.Total();
+        }
+        token.ThrowIfCancellationRequested();
+        outputs["outputImage"] = source.WithPixels(mask);
         return Task.FromResult<IReadOnlyDictionary<string,object?>>(outputs);
     }
 }

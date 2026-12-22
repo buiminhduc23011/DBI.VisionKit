@@ -66,11 +66,21 @@ internal sealed class ImageSet : System.ComponentModel.INotifyPropertyChanged
 
     public static ImageSet FromDirectory(string path)
     {
-        var extensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".png",".bmp",".jpg",".jpeg",".tif",".tiff" };
-        var files = Directory.EnumerateFiles(path).Where(file => extensions.Contains(Path.GetExtension(file)))
+        var files = Directory.EnumerateFiles(path).Where(IsSupported)
             .OrderBy(file => file,StringComparer.OrdinalIgnoreCase).ToArray();
         if (files.Length == 0) throw new InvalidDataException("No supported image files in this directory.");
         return new ImageSet(files);
+    }
+
+    private static bool IsSupported(string path) => Path.GetExtension(path).ToLowerInvariant() is
+        ".png" or ".bmp" or ".jpg" or ".jpeg" or ".tif" or ".tiff";
+
+    internal static ImageSet FromDrop(IReadOnlyList<string> paths)
+    {
+        if (paths.Count == 1 && Directory.Exists(paths[0])) return FromDirectory(paths[0]);
+        if (paths.Count == 0 || paths.Any(path => !IsSupported(path) || !File.Exists(path)))
+            throw new InvalidDataException("Drop one folder or a selection of PNG, JPG, BMP or TIFF files.");
+        return new ImageSet(paths);
     }
 
     public static ImageSet? Choose(System.Windows.Window? owner)
