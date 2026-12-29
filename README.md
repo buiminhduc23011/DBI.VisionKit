@@ -85,4 +85,4 @@ Bộ dữ liệu tiếng Việt của Tesseract được phân phối theo Apach
 
 ---
 
-Phát triển bởi **DBI** · [dbivn.com](https://dbivn.com)
+<p align="center"><img src="docs/images/dbi-logo.png" alt="DBI" height="36"> <strong>DBI</strong> · <a href="https://dbivn.com">dbivn.com</a></p>
