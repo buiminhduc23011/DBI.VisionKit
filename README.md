@@ -1,11 +1,3 @@
-<p align="center">
-  <img src="docs/images/hero.svg" alt="DBI.VisionKit" width="100%">
-</p>
-
-<p align="center"><img alt="WPF · .NET 8" src="https://img.shields.io/badge/WPF%20·%20.NET%208-512BD4?style=for-the-badge&logo=dotnet&logoColor=white"> <img alt="Windows" src="https://img.shields.io/badge/Windows-0078D4?style=for-the-badge&logo=windows&logoColor=white"> <img alt="Machine Vision" src="https://img.shields.io/badge/Machine%20Vision-DC2626?style=for-the-badge"> <img alt="OCR Việt + Anh" src="https://img.shields.io/badge/OCR%20Việt%20+%20Anh-F59E0B?style=for-the-badge"></p>
-
----
-
 # DBI VisionKit
 
 **Ứng dụng kiểm tra ảnh (machine vision) chạy cục bộ trên Windows: đếm vật, đo khe, đọc mã vạch/QR, OCR tiếng Việt và tiếng Anh, kiểm tra màu, độ sáng và ngoại quan.**
