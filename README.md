@@ -1,3 +1,11 @@
+<p align="center">
+  <img src="docs/images/hero.svg" alt="DBI.VisionKit" width="100%">
+</p>
+
+<p align="center"><img alt="WPF · .NET 8" src="https://img.shields.io/badge/WPF%20·%20.NET%208-512BD4?style=for-the-badge&logo=dotnet&logoColor=white"> <img alt="Windows" src="https://img.shields.io/badge/Windows-0078D4?style=for-the-badge&logo=windows&logoColor=white"> <img alt="Machine Vision" src="https://img.shields.io/badge/Machine%20Vision-DC2626?style=for-the-badge"> <img alt="OCR Việt + Anh" src="https://img.shields.io/badge/OCR%20Việt%20+%20Anh-F59E0B?style=for-the-badge"></p>
+
+---
+
 # DBI VisionKit
 
 **Ứng dụng kiểm tra ảnh (machine vision) chạy cục bộ trên Windows: đếm vật, đo khe, đọc mã vạch/QR, OCR tiếng Việt và tiếng Anh, kiểm tra màu, độ sáng và ngoại quan.**
@@ -5,6 +13,20 @@
 DBI VisionKit dành cho kỹ thuật viên vận hành, kỹ sư QA và người tích hợp hệ thống muốn kiểm tra ảnh công nghiệp mà không cần lập trình. Ứng dụng WPF/.NET 8 chạy hoàn toàn offline: kéo ảnh hoặc thư mục vào, chọn tác vụ, khoanh vùng cần quan tâm và xem kết quả ngay trên ảnh với khung đánh dấu trực quan.
 
 ![Kéo điểm trắng từ cạnh phải đến tâm ảnh. Số khung xanh lá giảm từ 8 xuống 4.](docs/images/keo-khung.gif)
+
+## Giao diện
+
+<p align="center"><img src="docs/images/visionkit-count.png" alt="DBI.VisionKit — đếm vật với khung kết quả" width="100%"></p>
+
+<p align="center"><em>DBI.VisionKit — đếm vật với khung kết quả</em></p>
+
+<p align="center"><img src="docs/images/visionkit-ocr.png" alt="DBI.VisionKit — đọc chữ in trên nhãn" width="100%"></p>
+
+<p align="center"><em>DBI.VisionKit — đọc chữ in trên nhãn</em></p>
+
+<p align="center"><img src="docs/images/visionkit-home.png" alt="DBI.VisionKit — trang chủ các tác vụ" width="100%"></p>
+
+<p align="center"><em>DBI.VisionKit — trang chủ các tác vụ</em></p>
 
 ## Tám tác vụ kiểm tra
 
